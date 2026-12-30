@@ -172,7 +172,7 @@ mints its own HS256 JWT (`KANDIDLY_JWT_SECRET`) — see
   limits + reCAPTCHA + link validity); `/api/candidate/*` requires a
   candidate login.
 - **Rotation:** change `KANDIDLY_JWT_SECRET` in `.env.prod`, then
-  `docker compose -f infra/compose.prod.yml up -d backend worker` — this
+  `sudo infra/deploy.sh` — this
   invalidates every outstanding session. Rotate WorkOS keys from the
   dashboard and update `.env.prod` the same way.
 
@@ -206,6 +206,9 @@ mints its own HS256 JWT (`KANDIDLY_JWT_SECRET`) — see
 - **Deploy an update**: merge to `main` (§10). By hand, on the box: `sudo /opt/kandidly/infra/deploy.sh`.
 - **Rollback**: `git -C /opt/kandidly reset --hard <last-good-sha> && ./infra/deploy.sh`
   (migrations are forward-only; roll forward when a migration is involved).
+- **Restart or apply `.env.prod` changes**: always `sudo /opt/kandidly/infra/deploy.sh`,
+  never a bare `docker compose up`. Only deploy.sh loads the variables the compose file
+  fills in; without them the app starts with no file storage credentials.
 - **Logs**: on the box, `sudo docker compose -f infra/compose.prod.yml logs -f --tail 100 <svc>`.
 - **Known gotcha** (from dev, still true in prod): `up -d` that recreates
   redis kills the arq worker's blocking connection; `restart: unless-stopped`
@@ -256,7 +259,7 @@ One-time setup:
 3. **`.env.prod`**: set `KANDIDLY_RESEND_API_KEY` and
    `KANDIDLY_EMAIL_FROM=Kandidly <no-reply@kandidly.vishalkhare.in>`
    (the From domain must be the verified one), then
-   `docker compose -f infra/compose.prod.yml up -d backend worker`.
+   `sudo infra/deploy.sh`.
 
 Smoke test (operator account only — same hardcoded email as interview
 deletion in `app/api/console.py`): send every template to yourself through
