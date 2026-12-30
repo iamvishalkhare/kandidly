@@ -58,7 +58,9 @@ async def test_deploy_with_no_skills_rejected(client, admin_headers, high_requis
 async def test_update_requisition(client, recruiter_headers, high_requisition_cap):
     created = await deploy_requisition(client, recruiter_headers, deploy=False)
 
-    update = builder_payload(deploy=True, title="Updated Api Test Engineer")
+    assert created["voice"] == "rahul"
+
+    update = builder_payload(deploy=True, title="Updated Api Test Engineer", voice="tia")
     update["screening_fields"].append(
         {"type": "multiple_choice", "label": "Notice period", "options": ["<30d", "30-60d"]}
     )
@@ -66,6 +68,7 @@ async def test_update_requisition(client, recruiter_headers, high_requisition_ca
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["title"] == "Updated Api Test Engineer"
+    assert got["voice"] == "tia"
     assert got["status"] == "open"  # deploy=True flips paused → open
     assert "Notice period" in [f["label"] for f in got["screening_fields"]]
 

@@ -43,7 +43,7 @@ def test_console_requisition_in_validation():
         "domain": "Eng",
         "objective": "Build things",
         "skills": ["Python"],
-        "tone": "conversational",
+        "voice": "rahul",
         "end_date": "2026-02-28",
         "proctoring_enabled": True,
         "sample_questions": [],

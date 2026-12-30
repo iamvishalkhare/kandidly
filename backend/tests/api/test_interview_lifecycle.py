@@ -116,6 +116,7 @@ async def test_full_lifecycle_to_completed(
     )
     assert boot.status_code == 200
     assert boot.json()["interview"]["status"] == "lobby"
+    assert boot.json()["voice"]["elevenlabs_id"] == "txk8uOzZ0iCh0B9mFSRG"  # "rahul"
 
     # agent drives the interview: lobby → live → wrap_up → ended
     for status in ("live", "wrap_up"):
