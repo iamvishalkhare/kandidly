@@ -31,12 +31,20 @@ x-backend-env: &backend-env
   KANDIDLY_GITHUB_TOKEN: ${KANDIDLY_GITHUB_TOKEN:-}
   KANDIDLY_ANTHROPIC_API_KEY: ${KANDIDLY_ANTHROPIC_API_KEY:-}
   KANDIDLY_OPENAI_API_KEY: ${KANDIDLY_OPENAI_API_KEY:-}
+  # Google AI Studio: serves every LLM role by default.
   KANDIDLY_GOOGLE_API_KEY: ${KANDIDLY_GOOGLE_API_KEY:-}
-  # OpenRouter — serves the non-realtime LLM roles (resume extract, plan, score…).
+  # Only needed for roles set to `openrouter:<model>`.
   KANDIDLY_OPENROUTER_API_KEY: ${KANDIDLY_OPENROUTER_API_KEY:-}
-  # Vision model for proctoring snapshot analysis (full default here because an
-  # empty env var would override the config default with "").
-  KANDIDLY_VISION_LLM: ${KANDIDLY_VISION_LLM:-openrouter:qwen/qwen2.5-vl-72b-instruct}
+  # Model per LLM role. Full defaults here because an empty env var would
+  # override the config default with "". VISION must accept images.
+  KANDIDLY_VISION_LLM: ${KANDIDLY_VISION_LLM:-google:gemini-helium}
+  KANDIDLY_EXTRACT_LLM: ${KANDIDLY_EXTRACT_LLM:-google:gemini-helium}
+  KANDIDLY_PLAN_LLM: ${KANDIDLY_PLAN_LLM:-google:gemini-helium}
+  KANDIDLY_ANNOTATE_LLM: ${KANDIDLY_ANNOTATE_LLM:-google:gemini-helium}
+  KANDIDLY_SCORE_LLM: ${KANDIDLY_SCORE_LLM:-google:gemini-helium}
+  KANDIDLY_REPORT_LLM: ${KANDIDLY_REPORT_LLM:-google:gemini-helium}
+  KANDIDLY_INTEGRITY_LLM: ${KANDIDLY_INTEGRITY_LLM:-google:gemini-helium}
+  KANDIDLY_REALTIME_LLM: ${KANDIDLY_REALTIME_LLM:-google:gemini-helium}
   KANDIDLY_BASE_URL_WEB: ${KANDIDLY_BASE_URL_WEB:-http://localhost:5173}
   # LiveKit creds — the backend mints candidate room tokens (domain/interviews.py).
   KANDIDLY_LIVEKIT_URL: ${KANDIDLY_LIVEKIT_URL:-}
@@ -182,12 +190,15 @@ services:
       KANDIDLY_LIVEKIT_URL: ${KANDIDLY_LIVEKIT_URL:-}
       KANDIDLY_LIVEKIT_API_KEY: ${KANDIDLY_LIVEKIT_API_KEY:-}
       KANDIDLY_LIVEKIT_API_SECRET: ${KANDIDLY_LIVEKIT_API_SECRET:-}
-      KANDIDLY_DEEPGRAM_API_KEY: ${KANDIDLY_DEEPGRAM_API_KEY:-}
-      KANDIDLY_CARTESIA_API_KEY: ${KANDIDLY_CARTESIA_API_KEY:-}
-      KANDIDLY_ANTHROPIC_API_KEY: ${KANDIDLY_ANTHROPIC_API_KEY:-}
-      KANDIDLY_REALTIME_LLM: ${KANDIDLY_REALTIME_LLM:-anthropic:claude-haiku-4-5}
-      KANDIDLY_STT: ${KANDIDLY_STT:-deepgram:nova-3}
-      KANDIDLY_TTS: ${KANDIDLY_TTS:-cartesia:sonic}
+      # Voice interviewer services (agent/providers.py; empty → its defaults).
+      KANDIDLY_ELEVENLABS_API_KEY: ${KANDIDLY_ELEVENLABS_API_KEY:-}
+      KANDIDLY_GOOGLE_API_KEY: ${KANDIDLY_GOOGLE_API_KEY:-}
+      KANDIDLY_OPENROUTER_API_KEY: ${KANDIDLY_OPENROUTER_API_KEY:-}
+      KANDIDLY_INFERENCE_STT: ${KANDIDLY_INFERENCE_STT:-}
+      KANDIDLY_INFERENCE_LLM: ${KANDIDLY_INFERENCE_LLM:-}
+      KANDIDLY_INFERENCE_LLM_REASONING: ${KANDIDLY_INFERENCE_LLM_REASONING-minimal}
+      KANDIDLY_INFERENCE_TTS: ${KANDIDLY_INFERENCE_TTS:-}
+      KANDIDLY_INFERENCE_TTS_VOICE: ${KANDIDLY_INFERENCE_TTS_VOICE:-}
       KANDIDLY_MAX_INTERVIEW_SECONDS: ${KANDIDLY_MAX_INTERVIEW_SECONDS:-1800}
       KANDIDLY_WRAP_TRIGGER_SECONDS: ${KANDIDLY_WRAP_TRIGGER_SECONDS:-180}
       KANDIDLY_AGENT_MAX_CONCURRENT: ${KANDIDLY_AGENT_MAX_CONCURRENT:-50}

@@ -10,7 +10,7 @@ provider keys, and so importing this module never fails when the SDK differs.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from app.core.config import settings
 from app.llm.prompts import load_prompt
@@ -35,6 +35,12 @@ _PROVIDER_ENV: dict[str, tuple[str, str]] = {
     "google-vertex": ("GOOGLE_API_KEY", "google_api_key"),
     "openrouter": ("OPENROUTER_API_KEY", "openrouter_api_key"),
 }
+
+
+# Reply caps, thinking included. OpenRouter reserves credit for the longest reply a
+# call allows, so uncapped parallel calls get refused (402) on a modest balance.
+MAX_TOKENS = 16_000
+MAX_TOKENS_LIGHT = 4_000
 
 
 def ensure_provider_env(model: str) -> None:
@@ -63,22 +69,31 @@ def ensure_provider_env(model: str) -> None:
         )
 
 
-def _make_agent(model: str, output_type: Any, system_prompt: str):
-    """Construct a pydantic-ai Agent. Kept in one place so the [VERIFY-DOC]
-    keyword names (`output_type`/`result_type`) are adjusted once."""
+def _make_agent(model: str, output_type: Any, system_prompt: str, *, light: bool = False):
+    """Construct a pydantic-ai Agent.
+
+    `light` caps reasoning for high-volume extraction roles: thinking tokens are
+    billed as output and these calls don't need them."""
     from pydantic_ai import Agent  # lazy import
+    from pydantic_ai.settings import ModelSettings
 
     ensure_provider_env(model)
-    try:
-        return Agent(model, output_type=output_type, system_prompt=system_prompt)
-    except TypeError:
-        # Older pydantic-ai used `result_type`.
-        return Agent(model, result_type=output_type, system_prompt=system_prompt)  # type: ignore
+    model_settings: dict[str, Any] = {"max_tokens": MAX_TOKENS_LIGHT if light else MAX_TOKENS}
+    if light and model.startswith("openrouter:"):
+        model_settings["openrouter_reasoning"] = {"effort": "low"}
+    elif light and model.startswith("google:"):
+        model_settings["google_thinking_config"] = {"thinking_level": "low"}
+    return Agent(
+        model,
+        output_type=output_type,
+        system_prompt=system_prompt,
+        model_settings=cast(ModelSettings, model_settings),
+    )
 
 
 @lru_cache
 def source_summarizer():
-    return _make_agent(settings.extract_llm, SourceDigest, load_prompt("enrich", "v1"))
+    return _make_agent(settings.extract_llm, SourceDigest, load_prompt("enrich", "v1"), light=True)
 
 
 @lru_cache
@@ -89,7 +104,10 @@ def plan_generator():
 @lru_cache
 def evidence_annotator():
     return _make_agent(
-        settings.annotate_llm, list[TurnAnnotationOut], load_prompt("annotate", "v1")
+        settings.annotate_llm,
+        list[TurnAnnotationOut],
+        load_prompt("annotate", "v1"),
+        light=True,
     )
 
 
@@ -124,6 +142,7 @@ def proctor_vision():
         settings.vision_llm,
         PromptedOutput(SnapshotBatchOut),
         load_prompt("proctor_vision", "v1"),
+        light=True,
     )
 
 

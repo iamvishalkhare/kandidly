@@ -186,10 +186,11 @@ export const candidateApi = {
   },
 
   // Interview recording (browser MediaRecorder chunks; docs/ARTIFACTS.md)
-  uploadRecordingChunk: async (interviewId: string, seq: number, blob: Blob): Promise<void> => {
+  uploadRecordingChunk: async (interviewId: string, segment: number, seq: number, blob: Blob): Promise<void> => {
     const fd = new FormData();
     fd.append('chunk', blob, `chunk-${seq}`);
     fd.append('seq', String(seq));
+    fd.append('segment', String(segment));
     await api.post(`/api/candidate/interviews/${interviewId}/recording/chunks`, fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });

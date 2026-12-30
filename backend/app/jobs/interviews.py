@@ -16,6 +16,7 @@ import json
 from datetime import UTC, datetime
 
 import structlog
+from arq import Retry
 from sqlalchemy import func, select
 
 from app.core.config import settings
@@ -43,7 +44,7 @@ from app.db.session import SessionLocal
 from app.domain import applications as apps
 from app.domain.evidence import EvidencePacket, build_evidence_packet
 from app.domain.scoring import RunScore, aggregate_runs, anchor_to_score100, filter_evidence
-from app.llm.clients import ensure_provider_env, report_writer
+from app.llm.clients import MAX_TOKENS, ensure_provider_env, report_writer
 from app.llm.prompts import load_prompt, version_tag
 from app.llm.schemas import CriterionScoreOut, ReportDraft
 from app.schemas.interview_config import InterviewConfig
@@ -51,6 +52,8 @@ from app.schemas.interview_config import InterviewConfig
 log = structlog.get_logger(__name__)
 
 _MIN_TURNS_TO_SCORE = 3  # SPEC §11.1
+_SCORING_MAX_TRIES = 5
+_SCORING_BACKOFF_BASE_S = 60  # 1, 2, 4, 8 min between the 5 tries
 
 
 # ---------------------------------------------------------------------------
@@ -370,7 +373,7 @@ async def run_scoring(ctx: dict, interview_id: str) -> None:
     # job killed by arq's timeout is never retried — scoring stuck at
     # 'evaluating' forever. With a per-call cap the existing
     # attempt/skip/idempotency logic handles slow providers gracefully.
-    score_model_settings = ModelSettings(temperature=0.4, timeout=90)
+    score_model_settings = ModelSettings(temperature=0.4, timeout=90, max_tokens=MAX_TOKENS)
 
     for criterion in criteria:
         packet = build_evidence_packet(
@@ -468,7 +471,38 @@ async def run_scoring(ctx: dict, interview_id: str) -> None:
                 score=score_out.score,
             )
 
-    # --- 5. Advance to aggregation ----------------------------------------
+    # --- 5. Retry criteria the provider never scored ----------------------
+    # Aggregating without them would record a provider outage as a score of 0.
+    # Saved runs are kept, so a retry only makes the missing calls.
+    async with SessionLocal() as db:
+        scored = set(
+            (
+                await db.execute(
+                    select(CriterionScore.criterion_key).where(
+                        CriterionScore.scoring_job_id == job.id
+                    )
+                )
+            ).scalars()
+        )
+        unscored = [c["key"] for c in criteria if c["key"] not in scored]
+        if unscored:
+            sj = await db.get(ScoringJob, job.id)
+            if sj is not None:
+                sj.status = "failed"
+                sj.error = f"no score from the model for: {unscored}"
+                await db.commit()
+    if unscored:
+        job_try = ctx.get("job_try", 1)
+        if job_try < _SCORING_MAX_TRIES:
+            defer = _SCORING_BACKOFF_BASE_S * 2 ** (job_try - 1)
+            log.warning(
+                "run_scoring_retry", interview_id=interview_id, unscored=unscored, defer_s=defer
+            )
+            raise Retry(defer=defer)
+        log.error("run_scoring_failed", interview_id=interview_id, unscored=unscored)
+        return
+
+    # --- 6. Advance to aggregation ----------------------------------------
     async with SessionLocal() as db:
         sj = await db.get(ScoringJob, job.id)
         if sj is not None and sj.status not in ("done", "failed"):

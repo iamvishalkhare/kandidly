@@ -10,7 +10,7 @@ against official docs before relying on API surface (SPEC §0.2, §3).
 | Tool            | Version used | Notes |
 |-----------------|--------------|-------|
 | Podman          | 5.8.2        | rootless, **dev only** (SPEC D17, §3.5) |
-| Docker          | 25.0.16      | prod box container runtime (infra/deploy.sh, docs/deploy-ec2.md) — AL2023 dropped podman/buildah/skopeo from its default repo mid-2026, so prod moved off podman while dev keeps it |
+| Docker          | latest       | prod VM container runtime, from Docker's apt repository (infra/gcp/startup.sh) |
 | compose provider| —            | dev: `podman compose` delegates. Prod: `docker compose` (plugin) directly (infra/deploy.sh) |
 | Caddy           | 2.10         | prod edge: TLS, subdomain routing, console gate (infra/Caddyfile.prod; base of web/Dockerfile.prod) |
 | Python          | 3.12         | container base (host may differ) |
@@ -50,6 +50,8 @@ against official docs before relying on API surface (SPEC §0.2, §3).
 | livekit-plugins-deepgram      | STT nova-3 `[VERIFY-DOC]` |
 | livekit-plugins-cartesia      | TTS sonic `[VERIFY-DOC]` |
 | livekit-plugins-anthropic     | interviewer LLM `[VERIFY-DOC]` |
+| livekit-plugins-elevenlabs    | Interviewer STT + TTS; pin to the livekit-agents version |
+| livekit-plugins-openai        | Interviewer LLM through Google AI Studio or OpenRouter; pin likewise |
 | livekit-plugins-silero        | VAD `[VERIFY-DOC]` |
 
 ## Web (see `web/package.json`)

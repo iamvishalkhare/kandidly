@@ -33,6 +33,19 @@ const KNOWN_TYPES = new Set<InterviewMessage['type']>([
 
 const decoder = new TextDecoder();
 
+/** Client → agent: the candidate pressed "End interview". Any other disconnect
+ * only pauses the interview, so ending must be said explicitly. */
+export function encodeEndRequest(): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      v: PROTOCOL_VERSION,
+      type: 'control.end',
+      ts: new Date().toISOString(),
+      payload: {},
+    }),
+  );
+}
+
 /**
  * Parse an inbound envelope. Returns `null` (rather than throwing) for anything
  * unrecognized — malformed JSON, wrong protocol version, or unknown type — so

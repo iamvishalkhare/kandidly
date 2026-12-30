@@ -585,6 +585,7 @@ async def chat_reply(
         app = await db.get(Application, interview.application_id)  # type: ignore
         if app and app.state == "in_interview":
             await transition(db, app.id, "completed", "agent", {"end_reason": "completed"})
+        await db.commit()  # finalize must see the interview as "ended"
         await enqueue("finalize_interview", str(interview_id))
     return result
 

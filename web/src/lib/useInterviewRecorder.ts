@@ -40,6 +40,9 @@ export function createInterviewRecorder(interviewId: string): InterviewRecorder 
 
   let recorder: MediaRecorder | null = null;
   let startedAt: string | null = null;
+  // Epoch-ms start, sent with each chunk: a rejoin creates a new recorder, and
+  // its chunks must not overwrite the ones uploaded before the drop.
+  let segment = 0;
   let nextSeq = 0;
   let uploadedChunks = 0;
   let mime = streamingMime ?? '';
@@ -53,7 +56,7 @@ export function createInterviewRecorder(interviewId: string): InterviewRecorder 
   const uploadWithRetry = async (seq: number, blob: Blob): Promise<boolean> => {
     for (let attempt = 0; attempt < UPLOAD_RETRIES; attempt++) {
       try {
-        await candidateApi.uploadRecordingChunk(interviewId, seq, blob);
+        await candidateApi.uploadRecordingChunk(interviewId, segment, seq, blob);
         uploadedChunks += 1;
         return true;
       } catch {
@@ -83,7 +86,8 @@ export function createInterviewRecorder(interviewId: string): InterviewRecorder 
         : { audioBitsPerSecond: 32_000 },
     );
     mime = recorder.mimeType || mime || 'audio/webm';
-    startedAt = new Date().toISOString();
+    segment = Date.now();
+    startedAt = new Date(segment).toISOString();
     recorder.ondataavailable = event => {
       if (!event.data || event.data.size === 0) return;
       if (streamingMime) {
