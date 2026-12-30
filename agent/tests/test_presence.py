@@ -61,7 +61,9 @@ def _run(monkeypatch, scenario, **kwargs):
     monkeypatch.setattr(worker, "RESUME_SETTLE_SECONDS", 0)
 
     async def main():
-        r = InterviewRunner(FakeCtx(), FakeBackend(), "iv", 1800, **kwargs)
+        r = InterviewRunner(
+            FakeCtx(), FakeBackend(), "iv", 1800, schedule=[900, 1500], **kwargs
+        )
         r.session = FakeSession()
         task = asyncio.create_task(r.run_presence())
         await scenario(r, task)
@@ -145,3 +147,46 @@ def test_heartbeat_continues_while_paused(monkeypatch):
         beat.cancel()
 
     assert _run(monkeypatch, scenario).backend.beats > 2
+
+
+def _spoken(text, interrupted=False):
+    item = SimpleNamespace(
+        role="assistant",
+        text_content=text,
+        metrics=None,
+        created_at=0,
+        interrupted=interrupted,
+    )
+    return SimpleNamespace(item=item)
+
+
+BYE = "Thank you for your time today. The hiring team will be in touch."
+
+
+def test_call_ends_after_the_goodbye(monkeypatch):
+    monkeypatch.setattr(worker, "GOODBYE_SETTLE_SECONDS", 0)
+
+    async def scenario(r, _task):
+        r._candidate_turns = 1
+        r.on_conversation_item(_spoken(BYE))
+        await asyncio.wait_for(r._ended.wait(), 2)
+        r._turns.task_done()  # drain_turns isn't running here
+        await r._goodbye
+
+    r = _run(monkeypatch, scenario, elapsed=1720)
+    assert r.backend.statuses[-1] == ("ended", "completed")
+    assert r.ctx.room_deleted
+
+
+def test_only_a_finished_goodbye_near_the_end_ends_the_call(monkeypatch):
+    async def early(r, _task):
+        r.on_conversation_item(_spoken(BYE))
+        assert r._goodbye is None
+
+    async def late(r, _task):
+        r.on_conversation_item(_spoken(BYE, interrupted=True))
+        r.on_conversation_item(_spoken("Any questions for the hiring team?"))
+        assert r._goodbye is None
+
+    _run(monkeypatch, early, elapsed=600)
+    _run(monkeypatch, late, elapsed=1720)

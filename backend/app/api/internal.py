@@ -53,11 +53,23 @@ async def bootstrap(interview_id: UUID, db: AsyncSession = Depends(get_db)) -> d
         )
     req_config = {}
     app = await db.get(Application, interview.application_id)
-    from app.db.models import Requisition
+    from app.db.models import Requisition, RubricCriterion
 
     req = await db.get(Requisition, interview.requisition_id)
     if req is not None:
         req_config = req.interview_config
+
+    rubric: list[dict] = []
+    if req is not None:
+        rows = await db.execute(
+            select(RubricCriterion)
+            .where(RubricCriterion.rubric_id == req.rubric_id)
+            .order_by(RubricCriterion.display_order)
+        )
+        rubric = [
+            {"key": c.key, "name": c.name, "description": c.description, "weight": float(c.weight)}
+            for c in rows.scalars()
+        ]
 
     # Interview context bundle — read the Redis cache, rebuild from Postgres on a
     # miss (cold cache / expired TTL). This is the "fetch from Redis at room load"
@@ -98,6 +110,7 @@ async def bootstrap(interview_id: UUID, db: AsyncSession = Depends(get_db)) -> d
             }
             for n in nodes
         ],
+        "rubric": rubric,
         "config": req_config,
         "candidate_display_name": context.get("candidate_display_name"),
         "resume_summary": context.get("resume"),

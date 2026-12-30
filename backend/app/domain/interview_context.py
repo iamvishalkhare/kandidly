@@ -45,7 +45,7 @@ def _form_digest(answers: dict | None, field_hints: dict | None) -> dict:
     return out
 
 
-def _requisition_digest(req: Requisition | None) -> dict:
+def requisition_digest(req: Requisition | None) -> dict:
     if req is None:
         return {}
     return {
@@ -98,7 +98,7 @@ def assemble_context(
         "resume": getattr(submission, "resume_markdown", None),
         "form": _form_digest(answers, field_hints),
         "sources": enrichment.get("sources") or [],
-        "requisition": _requisition_digest(req),
+        "requisition": requisition_digest(req),
         "plan": {"seed_questions": _seed_questions(plan_nodes or [])} if plan_nodes else None,
     }
 

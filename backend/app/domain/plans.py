@@ -7,8 +7,14 @@ from __future__ import annotations
 from app.core.errors import AppError
 
 MIN_NODES = 4
-MAX_NODES = 9
+MAX_NODES = 13  # up to 10 topics + intro, candidate_questions, wrap
 BUDGET_HEADROOM_SECONDS = 120  # Σ soft_budget ≤ max_duration − 120
+
+
+def topic_range(max_duration_seconds: int) -> tuple[int, int]:
+    """(min, max) topics to plan: about six minutes each, enough to go deep."""
+    most = max(3, min(MAX_NODES - 3, round(max_duration_seconds / 360)))
+    return max(3, most - 1), most
 
 
 class PlanValidationError(AppError):

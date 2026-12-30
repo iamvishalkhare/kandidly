@@ -13,7 +13,7 @@ from functools import lru_cache
 from typing import Any, cast
 
 from app.core.config import settings
-from app.llm.prompts import load_prompt
+from app.llm.prompts import PROMPT_VERSIONS, load_prompt
 from app.llm.schemas import (
     CriterionScoreOut,
     IntegrityReviewOut,
@@ -98,7 +98,9 @@ def source_summarizer():
 
 @lru_cache
 def plan_generator():
-    return _make_agent(settings.plan_llm, QuestionPlanOut, load_prompt("plan", "v1"))
+    return _make_agent(
+        settings.plan_llm, QuestionPlanOut, load_prompt("plan", PROMPT_VERSIONS["plan"])
+    )
 
 
 @lru_cache
