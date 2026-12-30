@@ -9,6 +9,9 @@ const inContainer = existsSync('/run/.containerenv') || existsSync('/.dockerenv'
 const apiProxyTarget =
   process.env.KANDIDLY_API_PROXY ?? (inContainer ? 'http://backend:8000' : 'http://localhost:8000')
 
+// index.html needs the site's own origin for link previews; prod sets it.
+process.env.VITE_SITE_URL ||= 'http://localhost:5173'
+
 // Tailwind v3 + Vite doesn't reliably invalidate compiled CSS when the
 // Tailwind/PostCSS config changes (source/CSS edits hot-reload fine, config
 // edits silently keep the old palette). Restart the dev server on config
