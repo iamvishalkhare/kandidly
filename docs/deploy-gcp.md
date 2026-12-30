@@ -132,6 +132,12 @@ docker compose -f infra/compose.prod.yml run --rm backend \
 It prints the bootstrap admin's dev token **once** — store it in your password
 manager (emergency/API access; day-to-day you log in through the console UI).
 
+**MinIO images.** The pinned `quay.io/minio/*` images can no longer be pulled without a
+login (since 2026-12). The VM has them loaded, with a copy in
+`/opt/kandidly-backups/minio-images.tar.gz`. On a new VM, load them before the first
+deploy: `gunzip -c minio-images.tar.gz | sudo docker load`. Never run
+`docker image prune -a` while the stack is down.
+
 ## 5. Survive reboots
 
 Docker starts on boot and every service has `restart: unless-stopped`.
