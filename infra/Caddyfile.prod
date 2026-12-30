@@ -1,8 +1,8 @@
-# Kandidly prod edge. One Caddy fronts everything (docs/deploy-ec2.md):
+# Kandidly prod edge. One Caddy fronts everything (docs/deploy-gcp.md):
 #   $DOMAIN       → SPA bundle baked into this image at /srv (web/Dockerfile.prod)
 #   api.$DOMAIN   → backend:8000
 #   files.$DOMAIN → minio:9000 (presigned URLs)
-# $DOMAIN may itself be a subdomain (e.g. kandidly.vishalkhare.com — the app
+# $DOMAIN may itself be a subdomain (e.g. kandidly.vishalkhare.in — the app
 # lives there, with api./files. nested one level deeper).
 # {$VAR} placeholders resolve from the container environment (infra/.env.prod).
 #
@@ -10,14 +10,13 @@
 # no longer gates the console. (The pre-WorkOS basicauth console gate lived
 # here until 2026-07-18 — see git history if it ever needs resurrecting.)
 {
-	email {$ACME_EMAIL}
-	# TCP-only edge: the EC2 security group doesn't pass UDP 443, but Caddy
+	# TCP-only edge: the firewall doesn't pass UDP 443, but Caddy
 	# advertises HTTP/3 by default (alt-svc: h3, cached by browsers for 30
 	# days). Chrome then sent follow-up requests — notably the review page's
 	# audio range fetches — into a QUIC black hole: shown as (canceled),
 	# player buffering forever (2026-07-17). curl/h2 probes all passed, which
 	# is what made it hard to spot. Re-enable h3 only after opening UDP 443
-	# in the security group.
+	# in the firewall.
 	servers {
 		protocols h1 h2
 	}

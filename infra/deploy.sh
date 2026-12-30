@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kandidly prod deploy — runs ON the server (docs/deploy-ec2.md). Idempotent;
+# Kandidly prod deploy — runs ON the server (docs/deploy-gcp.md). Idempotent;
 # safe to re-run. This script is also the contract for the future CI deploy
 # job: keep it self-contained (no assumptions beyond the repo checkout,
 # docker/the compose plugin, and infra/.env.prod on the box).

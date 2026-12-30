@@ -1,4 +1,4 @@
-"""Minimal production seed (docs/deploy-ec2.md). Idempotent: safe to re-run.
+"""Minimal production seed (docs/deploy-gcp.md). Idempotent: safe to re-run.
 
 Creates only what a fresh prod box needs: the catalog autocomplete entries and
 a bootstrap admin account — no demo requisitions, interviews, or media (that is

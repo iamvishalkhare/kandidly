@@ -1,5 +1,5 @@
-# Kandidly production stack — single EC2 box, Docker Compose (rootful)
-# (docs/deploy-ec2.md). Deliberately a STANDALONE file, not a merge overlay on
+# Kandidly production stack — single VM, Docker Compose (rootful)
+# (docs/deploy-gcp.md). Deliberately a STANDALONE file, not a merge overlay on
 # compose.yml: compose merging unions volume lists, so an overlay could never
 # remove the dev source bind-mounts. Differences from dev:
 #   - no source bind-mounts, no dev servers, no dev-only services (redis-ui)
