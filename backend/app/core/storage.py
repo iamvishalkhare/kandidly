@@ -82,6 +82,15 @@ def snapshot_key(interview_id: UUID, epoch_ms: int) -> str:
     return f"{interview_id}/{epoch_ms}.webp"
 
 
+def image_mime(data: bytes) -> str:
+    """Photos are WebP except from Safari, which sends JPEG (older clients: PNG)."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    return "image/webp"
+
+
 def selfie_key(application_id: UUID) -> str:
     return f"{application_id}/reference.webp"
 

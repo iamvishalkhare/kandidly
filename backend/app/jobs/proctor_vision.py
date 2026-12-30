@@ -115,7 +115,7 @@ async def _analyze_frames(interview_id: str, started_at: datetime | None, rows: 
                 offset = int((snap.captured_at - started_at).total_seconds()) if started_at else 0
                 lines.append(f"Frame {i}: captured {offset}s into the interview")
                 data = await storage.get_object(storage.BUCKET_SNAPSHOTS, key)
-                images.append(BinaryContent(data=data, media_type="image/webp"))
+                images.append(BinaryContent(data=data, media_type=storage.image_mime(data)))
         except Exception as exc:  # noqa: BLE001
             log.warning(
                 "analyze_snapshots_download_failed", interview_id=interview_id, error=str(exc)

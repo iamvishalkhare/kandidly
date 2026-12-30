@@ -18,6 +18,7 @@ import { candidateApi } from '../../lib/api';
 import { Badge, Button, Select, Stepper, Spinner } from '../../components/ui';
 import { AgentOrb, EqualizerBars } from '../../components/voice';
 import { createVizEngine, type VizEngine, type VoiceAnalyser } from '../../lib/audioViz';
+import { canvasToPhoto } from '../../lib/canvasPhoto';
 import { getPreferredDevice, setPreferredDevice } from '../../lib/devicePrefs';
 import { cn } from '../../lib/utils';
 import type { ApplicationOut, JoinOut } from '../../lib/types';
@@ -276,7 +277,7 @@ function DevicesStep({
               ? { deviceId: { exact: deviceId } }
               : preferred
                 ? { deviceId: { ideal: preferred } }
-                : {}),
+                : { facingMode: 'user' }), // phones: the front camera
           },
           audio: false,
         });
@@ -309,7 +310,7 @@ function DevicesStep({
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d')?.drawImage(video, 0, 0);
-    canvas.toBlob(async blob => {
+    void canvasToPhoto(canvas).then(async blob => {
       if (!blob) return;
       setUploading(true);
       setUploadError(false);
@@ -323,7 +324,7 @@ function DevicesStep({
       } finally {
         setUploading(false);
       }
-    }, 'image/webp');
+    });
   };
 
   const micBadge = permBadge(micState);
@@ -595,7 +596,8 @@ function ReadyStep({
           { icon: '⏱', text: `The interview is up to ${durationMinutes} minutes long.` },
           { icon: '🎙', text: 'Speak clearly. The AI conducts the interview through your microphone.' },
           { icon: '🔄', text: 'Follow-up questions are normal — answer as thoroughly as you can.' },
-          { icon: '🔁', text: 'You may rejoin once if disconnected.' },
+          { icon: '📱', text: 'Keep this page open. Locking your phone, taking a call or switching apps interrupts the interview.' },
+          { icon: '🔁', text: 'If you get disconnected, reopen this page to carry on.' },
         ].map((item, i) => (
           <div key={i} className="flex items-start gap-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
             <span className="text-base">{item.icon}</span>

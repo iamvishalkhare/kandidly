@@ -11,12 +11,16 @@
  * Chunking only works for containers whose sliced blobs byte-concatenate into
  * one valid stream (webm/opus — header lives in chunk 0). Safari records
  * audio/mp4, whose slices are NOT concatenable, so on non-webm browsers we
- * buffer locally and upload a single blob as chunk 0 on stop.
+ * buffer locally and upload the finished file in slices on stop (slices of one
+ * file do concatenate back into it).
  */
 
 import { candidateApi } from './api';
 
 const CHUNK_MS = 15_000;
+const SLICE_BYTES = 4 * 1024 * 1024; // the API refuses chunks over 8 MB
+const FLUSH_MS = 10_000;
+const WHOLE_FILE_FLUSH_MS = 120_000; // the entire recording, over a phone connection
 const UPLOAD_RETRIES = 3;
 const RETRY_BASE_MS = 1_000;
 const WEBM_MIME = 'audio/webm;codecs=opus';
@@ -24,6 +28,8 @@ const WEBM_MIME = 'audio/webm;codecs=opus';
 export interface InterviewRecorder {
   /** Mix another audio track into the recording (mic, agent audio, …). */
   addTrack(track: MediaStreamTrack): void;
+  /** Restart audio the phone suspended (incoming call, app switch). */
+  resume(): void;
   /** Flush pending uploads and signal /recording/complete. Idempotent. */
   stop(): Promise<void>;
 }
@@ -123,11 +129,14 @@ export function createInterviewRecorder(interviewId: string): InterviewRecorder 
         });
       }
       if (!streamingMime && bufferedParts.length > 0) {
-        pending.push({ seq: nextSeq++, blob: new Blob(bufferedParts, { type: mime }) });
+        const file = new Blob(bufferedParts, { type: mime });
+        for (let at = 0; at < file.size; at += SLICE_BYTES) {
+          pending.push({ seq: nextSeq++, blob: file.slice(at, at + SLICE_BYTES, mime) });
+        }
       }
       drainQueue();
       // Bounded flush: give trailing uploads a fair chance, then move on.
-      await Promise.race([uploading, sleep(10_000)]);
+      await Promise.race([uploading, sleep(streamingMime ? FLUSH_MS : WHOLE_FILE_FLUSH_MS)]);
       await candidateApi.completeRecording(interviewId, {
         chunks: uploadedChunks,
         started_at: startedAt,
@@ -154,6 +163,9 @@ export function createInterviewRecorder(interviewId: string): InterviewRecorder 
       } catch {
         // Mixing failure must never break the call.
       }
+    },
+    resume() {
+      if (!stopPromise) void ctx.resume().catch(() => {});
     },
     stop() {
       stopPromise ??= doStop();

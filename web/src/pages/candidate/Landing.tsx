@@ -18,6 +18,7 @@ import { publicApi, candidateApi, authApi } from '../../lib/api';
 import { getUser, setAuth, clearAuth, subscribeAuth } from '../../lib/auth';
 import { Button, Spinner } from '../../components/ui';
 import type { DevUser, LinkResolveOut } from '../../lib/types';
+import { isInAppBrowser } from '../../lib/inAppBrowser';
 
 const IS_DEV_BUILD = Boolean((import.meta as { env: Record<string, string | boolean> }).env.DEV);
 
@@ -303,7 +304,7 @@ export default function CandidateLanding() {
           <h1 className="text-2xl font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
             {link.title ?? 'Open Role'}
           </h1>
-          {link.interview_type && (
+          {link.interview_type && link.interview_type !== 'console_screen' && (
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               {link.interview_type} interview
             </p>
@@ -358,6 +359,8 @@ export default function CandidateLanding() {
           </div>
         )}
 
+        {isInAppBrowser() && <OpenInBrowserNotice />}
+
         {/* CTA */}
         {!showPicker && (
           <div className="space-y-3">
@@ -406,6 +409,32 @@ export default function CandidateLanding() {
         )}
       </div>
     </CenteredLayout>
+  );
+}
+
+function OpenInBrowserNotice() {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+    } catch {
+      /* the text above still tells them what to do */
+    }
+  };
+  return (
+    <div
+      className="border p-4 space-y-3 text-sm leading-relaxed"
+      style={{ background: 'var(--amber-chip-bg)', color: 'var(--amber-chip-text)', borderColor: 'var(--amber-chip-text)' }}
+    >
+      <p>
+        You're viewing this inside another app, where sign-in and the microphone may not work.
+        Open the link in Safari or Chrome instead.
+      </p>
+      <Button variant="outline" size="lg" className="w-full" onClick={() => void copy()}>
+        {copied ? 'Link copied' : 'Copy link'}
+      </Button>
+    </div>
   );
 }
 

@@ -102,7 +102,7 @@ function SingleSelectField({ field, value, onChange }: FieldProps) {
               type="button"
               onClick={() => onChange(active ? '' : opt)}
               className={cn(
-                'px-3 py-1.5 rounded-md text-sm border transition-all duration-150',
+                'px-3 py-2.5 sm:py-1.5 rounded-md text-sm border transition-all duration-150',
                 active
                   ? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)]'
                   : 'border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
@@ -141,7 +141,7 @@ function MultiSelectField({ field, value, onChange }: FieldProps) {
               type="button"
               onClick={() => toggle(opt)}
               className={cn(
-                'px-3 py-1.5 rounded-md text-sm border transition-all duration-150 flex items-center gap-1.5',
+                'px-3 py-2.5 sm:py-1.5 rounded-md text-sm border transition-all duration-150 flex items-center gap-1.5',
                 active
                   ? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)]'
                   : 'border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]'
@@ -234,6 +234,11 @@ function BooleanField({ field, value, onChange }: FieldProps) {
   );
 }
 
+const RESUME_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
 // Resume file upload
 function ResumeField({
   applicationId,
@@ -262,8 +267,12 @@ function ResumeField({
   }, [parseStatus]);
 
   const handleFile = async (file: File) => {
-    const allowed = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-    if (!allowed.includes(file.type)) {
+    // Go by the extension when there is no usable type: phone file pickers (Drive,
+    // WhatsApp…) often leave it empty or generic.
+    const type = Object.values(RESUME_TYPES).includes(file.type)
+      ? file.type
+      : RESUME_TYPES[file.name.split('.').pop()?.toLowerCase() ?? ''];
+    if (!type) {
       alert('Please upload a PDF or DOCX file.');
       return;
     }
@@ -273,7 +282,10 @@ function ResumeField({
     }
     setUploading(true);
     try {
-      const res = await candidateApi.uploadResume(applicationId, file);
+      const res = await candidateApi.uploadResume(
+        applicationId,
+        file.type === type ? file : new File([file], file.name, { type }),
+      );
       onChange(res.file_id);
       setLocalParse(res.parse_status);
     } catch {
@@ -352,28 +364,27 @@ function ResumeField({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="text-xs mt-1 hover:underline"
+              className="text-xs py-2 px-4 underline"
               style={{ color: 'var(--text-muted)' }}
             >
               Replace file
             </button>
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="w-full flex flex-col items-center gap-2"
+          >
             <Upload size={20} style={{ color: 'var(--text-muted)' }} />
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              Drag & drop or{' '}
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="font-medium underline"
-                style={{ color: 'var(--accent)' }}
-              >
-                browse
-              </button>
-            </p>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>PDF or DOCX, max 10 MB</p>
-          </div>
+            <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              <span className="hidden sm:inline">Drag & drop or </span>
+              <span className="font-medium underline" style={{ color: 'var(--accent)' }}>
+                choose a file
+              </span>
+            </span>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>PDF or DOCX, max 10 MB</span>
+          </button>
         )}
       </div>
     </FieldWrapper>
@@ -449,35 +460,42 @@ export default function CandidateForm() {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Initialize answers from server on first load (intentionally only tracks id changes)
-  const appId = app?.id;
-  const appAnswers = app?.answers;
+  // Load the saved answers once per application. The query refetches while they type
+  // (after a resume upload, or on returning to the tab), and copying it in again
+  // would wipe anything not saved yet.
+  const loadedAppRef = useRef<string | null>(null);
   useEffect(() => {
-    if (appAnswers) {
-      setAnswers(appAnswers as Record<string, unknown>);
-    }
-  }, [appId, appAnswers]);
+    if (!app || loadedAppRef.current === app.id) return;
+    loadedAppRef.current = app.id;
+    setAnswers((app.answers ?? {}) as Record<string, unknown>);
+  }, [app]);
 
-  const handleChange = useCallback((key: string, val: unknown) => {
-    setAnswers(prev => {
-      const next = { ...prev, [key]: val };
-      // Debounce autosave
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      setSaveStatus('saving');
-      debounceRef.current = setTimeout(async () => {
-        try {
-          await candidateApi.patchForm(applicationId!, { [key]: val });
-          setSaveStatus('saved');
-          setTimeout(() => setSaveStatus(s => (s === 'saved' ? 'idle' : s)), 2000);
-        } catch {
-          // Leave the value in local state; it will be re-sent on the next
-          // edit and is flushed in full on submit.
-          setSaveStatus('error');
-        }
-      }, 800);
-      return next;
-    });
+  // Every edit since the last successful save, so quick edits to several fields are
+  // all saved, and failed ones are sent again with the next edit.
+  const unsavedRef = useRef<Record<string, unknown>>({});
+  const save = useCallback(async () => {
+    const batch = unsavedRef.current;
+    unsavedRef.current = {};
+    try {
+      await candidateApi.patchForm(applicationId!, batch);
+      setSaveStatus('saved');
+      setTimeout(() => setSaveStatus(s => (s === 'saved' ? 'idle' : s)), 2000);
+    } catch {
+      unsavedRef.current = { ...batch, ...unsavedRef.current };
+      setSaveStatus('error');
+    }
   }, [applicationId]);
+
+  const handleChange = useCallback(
+    (key: string, val: unknown) => {
+      setAnswers(prev => ({ ...prev, [key]: val }));
+      unsavedRef.current[key] = val;
+      setSaveStatus('saving');
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => void save(), 800);
+    },
+    [save],
+  );
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -636,13 +654,13 @@ export default function CandidateForm() {
         <p className="text-xs text-red-400 text-right mt-2">{submitErrorMessage()}</p>
       )}
 
-      {/* reCAPTCHA v3 requires either the (auto-injected) badge or this notice. */}
+      {/* Google allows hiding the floating badge (index.css) only with this notice. */}
       {siteKey && (
         <p className="text-[11px] mt-4 text-right" style={{ color: 'var(--text-muted)' }}>
-          Protected by reCAPTCHA —{' '}
-          <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline">Privacy</a>
-          {' & '}
-          <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" className="underline">Terms</a>.
+          This site is protected by reCAPTCHA and the Google{' '}
+          <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline">Privacy Policy</a>
+          {' and '}
+          <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" className="underline">Terms of Service</a> apply.
         </p>
       )}
     </FormLayout>
