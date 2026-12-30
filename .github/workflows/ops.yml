@@ -29,15 +29,17 @@ permissions:
   id-token: write # OIDC token for google-github-actions/auth
   contents: read
 
+# Shares cd.yml's group: rotate-service-token runs deploy.sh, which must never
+# run twice at once.
 concurrency:
-  group: prod-ops
+  group: prod-deploy
   cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: google-github-actions/auth@v2
         with:
@@ -74,17 +76,22 @@ jobs:
               need_uuid
               CMD="$C exec -T -e PYTHONPATH=/app/backend backend /app/.venv/bin/python /app/backend/scripts/reset_scoring.py $ARG"
               ;;
-            # Generates the token ON the box, so the secret never leaves it, then
-            # proves auth works: expect 404 for the dummy id; 401 means mismatch.
+            # Generates the token ON the box, so the secret never leaves it.
+            # Restarts through deploy.sh, never a bare `docker compose up`: only
+            # deploy.sh loads the variables compose.prod.yml fills in, and without
+            # them the app restarts with no file storage credentials. Then proves
+            # auth works: expect 404 for the dummy id; 401 means mismatch.
             rotate-service-token)
               CMD=$(cat <<'REMOTE'
           set -e
           f=/opt/kandidly/infra/.env.prod
           tok=$(openssl rand -hex 32)
           sed -i "s/^KANDIDLY_SERVICE_TOKEN=.*/KANDIDLY_SERVICE_TOKEN=$tok/" "$f"
-          docker compose -f /opt/kandidly/infra/compose.prod.yml up -d backend worker agent
-          sleep 25
-          docker compose -f /opt/kandidly/infra/compose.prod.yml exec -T backend sh -c 'curl -s -o /dev/null -w "internal-auth-status:%{http_code}\n" -H "X-Service-Token: $KANDIDLY_SERVICE_TOKEN" http://localhost:8000/internal/interviews/00000000-0000-0000-8000-000000000000/bootstrap'
+          grep -q "^KANDIDLY_SERVICE_TOKEN=$tok$" "$f" || { echo "KANDIDLY_SERVICE_TOKEN line missing from .env.prod"; exit 1; }
+          /opt/kandidly/infra/deploy.sh </dev/null
+          status=$(docker compose -f /opt/kandidly/infra/compose.prod.yml exec -T agent sh -c 'curl -s -o /dev/null -w "%{http_code}" -H "X-Service-Token: $KANDIDLY_SERVICE_TOKEN" "$KANDIDLY_BACKEND_URL/internal/interviews/00000000-0000-0000-8000-000000000000/bootstrap"' </dev/null)
+          echo "internal-auth-status:$status"
+          [ "$status" = 404 ]
           REMOTE
               )
               ;;
@@ -93,4 +100,5 @@ jobs:
 
           gcloud compute ssh "$VM" --project "$PROJECT" --zone "$ZONE" --quiet \
             --tunnel-through-iap --ssh-key-expire-after=1h \
+            --ssh-flag="-o ServerAliveInterval=30" \
             --command "sudo bash -s" <<<"$CMD"
