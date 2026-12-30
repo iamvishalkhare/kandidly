@@ -22,7 +22,7 @@ def load_prompt(name: str, version: str) -> str:
 # Current version pins (SPEC §8.9 — bump by adding a new file, never editing).
 PROMPT_VERSIONS = {
     "extract": "v1",
-    "plan": "v1",
+    "plan": "v2",
     "interviewer": "v1",
     "score": "v1",
     "report": "v1",

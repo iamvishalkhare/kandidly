@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.core.errors import AppError
-from app.domain.plans import validate_plan
+from app.domain.plans import MAX_NODES, topic_range, validate_plan
 from app.domain.rubrics import validate_criteria
 
 CRITERIA_KEYS = {"a", "b"}
@@ -149,3 +149,38 @@ def test_rubric_anchor_levels_required():
     bad["level_anchors"] = bad["level_anchors"][:4]
     with pytest.raises(AppError):
         validate_criteria([bad, _crit("b", 0.0001)])
+
+
+def test_topic_count_grows_with_the_interview():
+    assert topic_range(900) == (3, 3)
+    assert topic_range(1800) == (4, 5)
+    assert topic_range(5400)[1] + 3 <= MAX_NODES  # intro, candidate questions, wrap
+
+
+async def test_planner_is_given_the_role_and_sample_questions(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.jobs import planning
+
+    seen = {}
+
+    class FakePlanner:
+        async def run(self, prompt):
+            seen["prompt"] = prompt
+            return SimpleNamespace(output=SimpleNamespace(nodes=[]))
+
+    monkeypatch.setattr(planning, "plan_generator", lambda: FakePlanner())
+    criterion = SimpleNamespace(key="design", name="Design", description="Trade-offs", weight=100)
+    requisition = {
+        "title": "Backend Engineer",
+        "role_objective": "Own the lending platform.",
+        "technical_requirements": ["Postgres"],
+        "sample_questions": ["How do you avoid charging twice?"],
+    }
+    await planning._llm_plan([criterion], {}, {}, "# Asha", [], 1800, "auto", requisition)
+    for text in ("Own the lending platform.", "Postgres", "How do you avoid charging twice?"):
+        assert text in seen["prompt"]
+    assert "4–5 topic nodes" in seen["prompt"]
+    # No placeholder left unfilled.
+    for name in ("max_minutes", "role_json", "max_resume_topics", "budget_ceiling", "resume_md"):
+        assert "{" + name + "}" not in seen["prompt"]

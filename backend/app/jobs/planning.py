@@ -5,6 +5,7 @@ generic plan. Either way the application reaches plan_ready."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import structlog
 from sqlalchemy import select
@@ -21,11 +22,11 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.domain import applications as apps
-from app.domain.interview_context import assemble_context, cache_context
+from app.domain.interview_context import assemble_context, cache_context, requisition_digest
 from app.domain.plan_build import assign_criteria_round_robin, load_fallback, write_plan
-from app.domain.plans import validate_plan
+from app.domain.plans import topic_range, validate_plan
 from app.llm.clients import plan_generator
-from app.llm.prompts import load_prompt, version_tag
+from app.llm.prompts import PROMPT_VERSIONS, load_prompt, version_tag
 from app.schemas.interview_config import InterviewConfig
 
 log = structlog.get_logger(__name__)
@@ -81,6 +82,7 @@ async def generate_plan(ctx: dict, interview_id: str) -> None:
         answers = dict(submission.answers or {})
         field_hints = dict(template.field_hints or {})  # type: ignore
         interview_type = req.interview_type  # type: ignore
+        requisition = requisition_digest(req)
         max_duration = cfg.max_duration_seconds
         difficulty_band = cfg.difficulty_band
 
@@ -97,7 +99,6 @@ async def generate_plan(ctx: dict, interview_id: str) -> None:
     for attempt in range(2):
         try:
             nodes = await _llm_plan(
-                interview_type,
                 criteria,
                 answers,
                 field_hints,
@@ -105,6 +106,7 @@ async def generate_plan(ctx: dict, interview_id: str) -> None:
                 sources_digest,
                 max_duration,
                 difficulty_band,
+                requisition,
             )
             validate_plan(
                 nodes,
@@ -171,7 +173,6 @@ def _sources_digest(sources: list[dict]) -> list[dict]:
 
 
 async def _llm_plan(
-    interview_type,
     criteria,
     answers,
     field_hints,
@@ -179,6 +180,7 @@ async def _llm_plan(
     sources_digest,
     max_duration,
     difficulty_band,
+    requisition,
 ) -> list[dict]:
     rubric_digest = [
         {"key": c.key, "name": c.name, "description": c.description, "weight": float(c.weight)}
@@ -189,10 +191,17 @@ async def _llm_plan(
         for k, v in answers.items()
         if field_hints.get(k, {}).get("use_in_plan")
     }
+    role = {k: requisition.get(k) for k in ("title", "domain", "role_objective")}
+    role["required_skills"] = requisition.get("technical_requirements") or []
+    min_topics, max_topics = topic_range(max_duration)
     prompt = (
-        load_prompt("plan", "v1")
+        load_prompt("plan", PROMPT_VERSIONS["plan"])
         .replace("{max_minutes}", str(max_duration // 60))
-        .replace("{interview_type}", interview_type)
+        .replace("{min_topics}", str(min_topics))
+        .replace("{max_topics}", str(max_topics))
+        .replace("{max_resume_topics}", str(max(1, max_topics // 3)))
+        .replace("{role_json}", json.dumps(role, ensure_ascii=False))
+        .replace("{sample_questions}", json.dumps(requisition.get("sample_questions") or []))
         .replace("{rubric_digest}", str(rubric_digest))
         .replace("{form_digest}", str(form_digest))
         .replace("{resume_md}", resume_md or "")
