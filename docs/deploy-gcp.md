@@ -212,8 +212,8 @@ mints its own HS256 JWT (`KANDIDLY_JWT_SECRET`) — see
 
 ## 10. Deploy on push to main (GitHub Actions)
 
-`.github/workflows/ci.yml` runs on every PR and push to `main` (plus a weekly CodeQL
-sweep). When it **succeeds on a push to `main`**, `.github/workflows/cd.yml` connects to
+`.github/workflows/ci.yml` runs on every PR and push to `main` (`weekly.yml`
+re-runs it every Wednesday). When it **succeeds on a push to `main`**, `.github/workflows/cd.yml` connects to
 the VM and runs `infra/deploy.sh`. Deploys queue, never overlap, and go red unless
 `/healthz` reports the new commit. They never touch data: volumes persist, migrations
 run in place, and nothing seeds.

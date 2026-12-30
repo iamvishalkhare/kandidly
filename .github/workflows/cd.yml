@@ -1,8 +1,7 @@
 # CD — prod deploy: runs infra/deploy.sh on the Google Cloud VM after CI succeeds
 # on a push to main. The workflow_run trigger fires on ci.yml completion and the
-# job gates on conclusion == success AND event == push (ci.yml also runs on a
-# weekly CodeQL schedule; a scheduled green must not redeploy). The script is the
-# contract — pull → build → migrate → up → health check (which requires the new
+# job gates on conclusion == success AND event == push (ci.yml also runs on pull
+# requests, which must not deploy). The script is the contract — pull → build → migrate → up → health check (which requires the new
 # sha on /healthz) — and it never seeds: Postgres/MinIO state lives in named
 # volumes and persists across deploys. No stored keys: GitHub's OIDC token is
 # exchanged for a short-lived Google one. Setup: infra/gcp/setup.sh.

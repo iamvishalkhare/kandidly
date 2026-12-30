@@ -1,21 +1,21 @@
-# CI — every PR and every push to main, plus a weekly scheduled CodeQL sweep
-# (new query packs re-scan old code). Merges to main additionally trigger the
+# CI — every PR and every push to main. Merges to main additionally trigger the
 # prod deploy (cd.yml) via workflow_run once this workflow succeeds, so a red
-# job here blocks both the merge (branch protection) and the deploy; cd.yml
-# ignores schedule-triggered runs.
+# job here blocks both the merge (branch protection) and the deploy.
+#
+# No `schedule` here: GitHub disables scheduled workflows after 60 days without
+# repo activity, and that would stop deploys too. weekly.yml has the schedule.
 name: ci
 
 on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    - cron: "17 15 * * 3"
+  workflow_call: # weekly.yml
 
 # One live run per ref: superseded pushes get cancelled. A cancelled main run
 # never triggers deploy (conclusion != success); the newest commit's run does.
-# event_name in the group keeps the weekly scheduled run from cancelling (or
-# being cancelled by) an in-flight push run on main.
+# event_name in the group keeps the weekly run from cancelling (or being
+# cancelled by) an in-flight push run on main.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true

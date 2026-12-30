@@ -1,0 +1,19 @@
+# Weekly re-run of CI, mainly so new CodeQL query packs re-scan old code.
+# Never deploys: cd.yml only follows runs of the `ci` workflow itself.
+name: weekly
+
+on:
+  schedule:
+    - cron: "17 15 * * 3"
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
+      actions: read
+    uses: ./.github/workflows/ci.yml
