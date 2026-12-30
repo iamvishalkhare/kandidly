@@ -243,8 +243,7 @@ def _role_section(boot: dict) -> str:
 def _build_instructions(boot: dict, max_seconds: int) -> str:
     """Assemble the interviewer system prompt from the bootstrapped plan."""
     nodes = boot.get("nodes") or []
-    cfg = boot.get("config") or {}
-    tone = cfg.get("tone") or "conversational"
+    tone = (boot.get("voice") or {}).get("style") or "conversational"
     total_min = max(1, round(max_seconds / 60))
     names = {c["key"]: c["name"] for c in boot.get("rubric") or []}
     q_lines = []
@@ -751,7 +750,9 @@ async def entrypoint(ctx) -> None:
         session = AgentSession(
             stt=providers.build_stt(),
             llm=providers.build_llm(),
-            tts=providers.build_tts(),
+            tts=providers.build_tts(
+                (boot.get("voice") or {}).get("elevenlabs_id") or ""
+            ),
             turn_handling=providers.turn_handling(),
             conn_options=providers.conn_options(),
         )

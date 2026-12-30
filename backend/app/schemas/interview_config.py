@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.domain.voices import DEFAULT_VOICE, VoiceKey
+
 DIFFICULTY_AUTO = "auto"
 
 
@@ -32,9 +34,7 @@ class InterviewConfig(BaseModel):
     invite_only: bool = False
     observer_allowed: bool = True
     difficulty_band: Literal["auto"] | int = DIFFICULTY_AUTO  # type: ignore
-    tone: Literal["conversational", "friendly", "technical", "structured", "bar_raiser"] = (
-        "conversational"
-    )
+    voice: VoiceKey = DEFAULT_VOICE
     language: str = "en"
 
     @field_validator("max_duration_seconds")

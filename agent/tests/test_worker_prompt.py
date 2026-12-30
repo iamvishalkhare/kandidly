@@ -91,14 +91,15 @@ class TestBuildInstructions:
     def test_prompt_carries_duration_budgets_and_time_rules(self):
         boot = {
             "nodes": [_node("Tell me about X.", 300), _node("Tell me about Y.", 300)],
-            "config": {"tone": "friendly", "max_duration_seconds": 900},
+            "config": {"max_duration_seconds": 900},
+            "voice": {"elevenlabs_id": "v", "style": "crisp and direct"},
         }
         prompt = _build_instructions(boot, 900)
         assert "about 15 minutes" in prompt
         assert "1. (about " in prompt
         assert "# Time\n" in prompt
         assert "[Time check" in prompt
-        assert "friendly" in prompt
+        assert "Maintain a crisp and direct tone." in prompt
 
     def test_empty_boot_still_produces_full_prompt(self):
         prompt = _build_instructions({}, 600)

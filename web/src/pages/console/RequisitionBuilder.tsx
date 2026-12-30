@@ -2,7 +2,7 @@
  * /console/requisitions/new — Requisition Builder.
  * Configures an AI-conducted screening interview: core details (with
  * autocomplete against known titles/domains), role context + sample questions,
- * skill chips, interviewer tone, a drag-and-drop screening form builder that
+ * skill chips, interviewer voice, a drag-and-drop screening form builder that
  * renders a candidate-facing preview, and weighted assessment rubrics.
  */
 
@@ -32,6 +32,8 @@ import { cn } from '../../lib/utils';
 import { useToast, Spinner } from '../../components/ui';
 import ConsoleLayout from './ConsoleLayout';
 import InvitePanel from './InvitePanel';
+import VoicePicker from './VoicePicker';
+import { DEFAULT_VOICE, type VoiceKey } from './interviewerVoices';
 import { copyToClipboard, getInterviewUrl } from './requisitionData';
 import {
   consoleApi,
@@ -46,36 +48,6 @@ import { useQueryClient } from '@tanstack/react-query';
 /* -------------------------------------------------------------------------- */
 /*  Types & constants                                                         */
 /* -------------------------------------------------------------------------- */
-
-type Tone = 'conversational' | 'friendly' | 'technical' | 'structured' | 'bar_raiser';
-
-const TONE_OPTIONS: { value: Tone; label: string; description: string }[] = [
-  {
-    value: 'conversational',
-    label: 'Conversational',
-    description: 'Natural, relaxed pacing for early screens.',
-  },
-  {
-    value: 'friendly',
-    label: 'Friendly & Encouraging',
-    description: 'Warm prompts for junior or high-volume roles.',
-  },
-  {
-    value: 'technical',
-    label: 'Technical / Strict',
-    description: 'Rigorous follow-ups for senior technical screens.',
-  },
-  {
-    value: 'structured',
-    label: 'Formal & Structured',
-    description: 'Consistent question flow for easy comparison.',
-  },
-  {
-    value: 'bar_raiser',
-    label: 'Challenging / Bar-Raiser',
-    description: 'Probing style for leadership and bar-raiser loops.',
-  },
-];
 
 type FieldType =
   | 'text' | 'textarea' | 'multiple_choice' | 'multi_select'
@@ -590,7 +562,7 @@ function BuilderForm({
   const [domain, setDomain]       = useState(existing?.domain ?? '');
   const [objective, setObjective] = useState(existing?.objective ?? '');
   const [skills, setSkills]       = useState<string[]>(existing?.technical_requirements ?? []);
-  const [tone, setTone]           = useState<Tone>((existing?.tone as Tone) ?? 'technical');
+  const [voice, setVoice]         = useState<VoiceKey>(existing?.voice ?? DEFAULT_VOICE);
   const [endDate, setEndDate]     = useState(toDatetimeLocal(existing?.end_date));
   const [durationMinutes, setDurationMinutes] = useState<number>(existing?.duration_minutes ?? 30);
   const [proctoringEnabled, setProctoringEnabled] = useState(existing?.proctoring_enabled ?? true);
@@ -735,7 +707,7 @@ function BuilderForm({
     domain: domain.trim(),
     objective: objective.trim(),
     skills,
-    tone,
+    voice,
     end_date: endDate || null,
     proctoring_enabled: proctoringEnabled,
     invite_only: inviteOnly,
@@ -1158,46 +1130,15 @@ function BuilderForm({
             </div>
           </div>
 
-          {/* 04. Interviewer Tone */}
+          {/* 04. Interviewer Voice & Tone */}
           <div className="p-5 border-b border-outline-variant">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-headline-md text-on-surface">04. Interviewer Tone</h2>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-px bg-outline-variant border border-outline-variant">
-              {TONE_OPTIONS.map(opt => {
-                const active = tone === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setTone(opt.value)}
-                    className={cn(
-                      'flex items-start gap-3 p-3 transition-colors duration-150 text-left bg-surface min-h-[116px]',
-                      active
-                        ? 'bg-primary-container/10'
-                        : 'hover:bg-surface-container',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'size-5 border shrink-0 flex items-center justify-center mt-0.5',
-                        active ? 'bg-primary-container border-primary-container' : 'border-outline-variant',
-                      )}
-                    >
-                      {active && <span className="size-2 bg-on-primary" />}
-                    </span>
-                    <span className="flex flex-col gap-1.5">
-                      <span className={cn('label-mono uppercase', active ? 'text-primary-fixed-dim' : 'text-on-surface')}>
-                        {opt.label}
-                      </span>
-                      <span className="text-body-md text-on-surface-variant normal-case">
-                        {opt.description}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <h2 className="font-display text-headline-md text-on-surface">
+              04. Interviewer Voice &amp; Tone
+            </h2>
+            <p className="text-body-md text-on-surface-variant mt-1 mb-4">
+              Candidates hear this voice, and the interviewer speaks in a matching style.
+            </p>
+            <VoicePicker value={voice} onChange={setVoice} />
           </div>
 
           {/* 05. Proctoring & Integrity */}

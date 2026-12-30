@@ -155,7 +155,9 @@ def build_llm() -> Any:
     )
 
 
-def build_tts() -> Any:
+def build_tts(voice_id: str = "") -> Any:
+    """`voice_id` is the requisition's ElevenLabs voice; LiveKit-served models have
+    their own voices, so they only follow the env file."""
     own = _split(TTS_MODEL, "elevenlabs")
     if own is None:
         voice = {"voice": TTS_VOICE} if TTS_VOICE else {}
@@ -164,7 +166,7 @@ def build_tts() -> Any:
     voice_tts = elevenlabs.TTS(
         api_key=ELEVENLABS_API_KEY,
         model=model,
-        voice_id=TTS_VOICE or DEFAULT_ELEVENLABS_VOICE,
+        voice_id=voice_id or TTS_VOICE or DEFAULT_ELEVENLABS_VOICE,
         encoding="pcm_24000",  # the plugin's default is a 32 kbps mp3
         language=LANGUAGE,
     )

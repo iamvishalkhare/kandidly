@@ -75,6 +75,7 @@ async def bootstrap(interview_id: UUID, db: AsyncSession = Depends(get_db)) -> d
     # miss (cold cache / expired TTL). This is the "fetch from Redis at room load"
     # fast path; the agent uses it for candidate-specific follow-ups.
     from app.domain.interview_context import get_cached_context, rebuild_context
+    from app.domain.voices import voice_for
 
     context = await get_cached_context(interview_id)
     if context is None:
@@ -112,6 +113,7 @@ async def bootstrap(interview_id: UUID, db: AsyncSession = Depends(get_db)) -> d
         ],
         "rubric": rubric,
         "config": req_config,
+        "voice": voice_for(req_config)._asdict(),
         "candidate_display_name": context.get("candidate_display_name"),
         "resume_summary": context.get("resume"),
         "form_digest": context.get("form"),

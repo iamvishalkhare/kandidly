@@ -14,6 +14,7 @@ import {
 import { api } from './api';
 import type { AccountOut, UsageOut } from './types';
 import type { Requisition } from '../pages/console/requisitionData';
+import type { VoiceKey } from '../pages/console/interviewerVoices';
 import type {
   IntegrityBand,
   IntegritySummary,
@@ -69,7 +70,7 @@ export interface ConsoleRequisitionWire {
 
 export interface ConsoleRequisitionDetailWire extends ConsoleRequisitionWire {
   objective: string | null;
-  tone: string;
+  voice: VoiceKey;
   end_date: string | null;
   proctoring_enabled: boolean;
   duration_minutes: number;
@@ -83,7 +84,7 @@ export interface ConsoleRequisitionIn {
   domain: string;
   objective: string;
   skills: string[];
-  tone: string;
+  voice: VoiceKey;
   end_date: string | null;
   proctoring_enabled: boolean;
   /** Invite-only access: only guest-listed emails can claim the (same) interview URL. */

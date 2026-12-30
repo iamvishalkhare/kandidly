@@ -38,6 +38,8 @@ def test_v4_voice_goes_over_http_and_flash_over_websocket(monkeypatch):
     flash = providers.build_tts()
     assert not isinstance(flash, tts.StreamAdapter)
     assert flash._opts.voice_id == "voice-1"
+    # The requisition's own voice beats the env file.
+    assert providers.build_tts("voice-2")._opts.voice_id == "voice-2"
 
 
 @pytest.mark.parametrize(

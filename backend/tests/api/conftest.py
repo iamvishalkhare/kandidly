@@ -68,7 +68,7 @@ def builder_payload(*, deploy: bool = True, title: str | None = None, **override
         "domain": "Engineering",
         "objective": "Screen backend fundamentals.",
         "skills": ["Python", "PostgreSQL"],
-        "tone": "conversational",
+        "voice": "rahul",
         "sample_questions": [{"text": "Walk me through a system you designed."}],
         "screening_fields": [
             {"type": "text", "label": "Current company", "required": False},

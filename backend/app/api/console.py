@@ -74,6 +74,7 @@ from app.domain.plan import (
     requisition_count,
 )
 from app.domain.rubrics import validate_criteria
+from app.domain.voices import DEFAULT_VOICE, VoiceKey
 from app.schemas.interview_config import InterviewConfig, ProctoringConfig
 
 router = APIRouter(prefix="/api/admin/console", tags=["console"])
@@ -114,9 +115,7 @@ class ConsoleRequisitionIn(BaseModel):
     domain: str
     objective: str = ""
     skills: list[str] = []
-    tone: Literal["conversational", "friendly", "technical", "structured", "bar_raiser"] = (
-        "conversational"
-    )
+    voice: VoiceKey = DEFAULT_VOICE
     sample_questions: list[BuilderQuestion] = []
     screening_fields: list[BuilderField] = []
     rubric: list[BuilderCriterion] = []
@@ -168,7 +167,7 @@ class ConsoleRequisitionOut(BaseModel):
 
 class ConsoleRequisitionDetailOut(ConsoleRequisitionOut):
     objective: str | None = None
-    tone: str = "conversational"
+    voice: VoiceKey = DEFAULT_VOICE
     end_date: str | None = None
     proctoring_enabled: bool = True
     duration_minutes: int = 30
@@ -706,7 +705,7 @@ async def _detail_out(db: AsyncSession, r: Requisition) -> ConsoleRequisitionDet
     return ConsoleRequisitionDetailOut(
         **card.model_dump(),
         objective=r.role_objective,
-        tone=cfg.tone,
+        voice=cfg.voice,
         end_date=r.end_date.isoformat() if r.end_date else None,
         proctoring_enabled=cfg.proctoring.enabled,
         duration_minutes=cfg.max_duration_seconds // 60,
@@ -779,7 +778,7 @@ async def deploy_requisition(
         rubric_id=rubric.id,
         status=req_status,
         interview_config=InterviewConfig(
-            tone=body.tone,
+            voice=body.voice,
             max_duration_seconds=body.duration_minutes * 60,
             proctoring=_proctoring_config(body.proctoring_enabled),
             invite_only=body.invite_only,
@@ -879,7 +878,7 @@ async def update_requisition(
     cfg = InterviewConfig(**(req.interview_config or {}))
     req.interview_config = cfg.model_copy(
         update={
-            "tone": body.tone,
+            "voice": body.voice,
             "max_duration_seconds": body.duration_minutes * 60,
             "proctoring": _proctoring_config(body.proctoring_enabled),
             "invite_only": body.invite_only,

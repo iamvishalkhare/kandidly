@@ -499,7 +499,7 @@ async def _ensure_flagship(db, org, admin, now) -> tuple[Requisition, InviteLink
             form_template_id=template.id,
             rubric_id=rubric.id,
             status="open",
-            interview_config=InterviewConfig(tone="technical").model_dump(),
+            interview_config=InterviewConfig(voice="mayur").model_dump(),
             created_by=admin.id,
         )
         db.add(req)
@@ -592,7 +592,7 @@ async def _ensure_extra_requisitions(db, org, admin, now) -> None:
             form_template_id=template.id,
             rubric_id=rubric.id,
             status=spec["status"],
-            interview_config=InterviewConfig(tone=spec["tone"]).model_dump(),
+            interview_config=InterviewConfig(voice=spec["voice"]).model_dump(),
             created_by=admin.id,
             end_date=end_date,
             closes_at=end_date,
