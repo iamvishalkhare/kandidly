@@ -23,6 +23,7 @@ from app.db.models import (
     Turn,
 )
 from app.domain import applications as apps
+from app.domain import liveness
 from app.domain.states import assert_interview_transition
 
 router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(service_auth)])
@@ -68,12 +69,17 @@ async def bootstrap(interview_id: UUID, db: AsyncSession = Depends(get_db)) -> d
         context = await rebuild_context(db, interview_id)
     context = context or {}
 
+    last_turn_seq = (
+        await db.execute(select(func.max(Turn.seq)).where(Turn.interview_id == interview_id))
+    ).scalar_one()
+
     return {
         "interview": {
             "id": str(interview.id),
             "status": interview.status,
             "room_name": interview.room_name,
             "elapsed_active_seconds": interview.elapsed_active_seconds,
+            "last_turn_seq": last_turn_seq or 0,
         },
         "plan": {"id": str(plan.id), "status": plan.status} if plan else None,
         "nodes": [
@@ -143,6 +149,7 @@ async def create_turn(interview_id: UUID, body: TurnIn, db: AsyncSession = Depen
     await db.flush()
     # Annotate candidate turns asynchronously (SPEC §14 annotate_turn).
     if body.speaker == "candidate":
+        await db.commit()  # the worker must be able to load the row
         await enqueue("annotate_turn", str(turn.id))
     return {"id": str(turn.id), "seq": turn.seq}
 
@@ -197,6 +204,9 @@ async def set_status(
     if body.status == "ended" and app and app.state == "in_interview":
         to = "completed" if body.end_reason in ("completed", "time_cap") else "abandoned"
         await apps.transition(db, app.id, to, "agent", {"end_reason": body.end_reason})
+        # Commit before enqueueing: finalize only advances an interview it can
+        # already see as "ended".
+        await db.commit()
         await enqueue("finalize_interview", str(interview.id))
     return {"ok": True, "status": interview.status}
 
@@ -215,8 +225,7 @@ async def heartbeat(
     if interview is None:
         raise AppError("not_found", "Interview not found")
     interview.elapsed_active_seconds = body.elapsed_active_seconds
-    # Redis live:{id} key with TTL is written by the agent directly (SPEC §9.4);
-    # this endpoint keeps the durable elapsed counter fresh.
+    await liveness.beat(interview_id)  # what sweep_abandoned watches
     return {"ok": True}
 
 

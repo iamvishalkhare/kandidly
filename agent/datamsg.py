@@ -16,6 +16,7 @@ CAPTION_PARTIAL = "caption.partial"
 CAPTION_FINAL = "caption.final"
 CONTROL_TIMER = "control.timer"
 CONTROL_STATE = "control.state"
+CONTROL_END = "control.end"  # client → agent: candidate pressed "End interview"
 PROCTOR_EVENT = "proctor.event"
 OBSERVER_INJECT_ACK = "observer.inject.ack"
 
@@ -25,6 +26,7 @@ _ALL_TYPES = frozenset(
         CAPTION_FINAL,
         CONTROL_TIMER,
         CONTROL_STATE,
+        CONTROL_END,
         PROCTOR_EVENT,
         OBSERVER_INJECT_ACK,
     }
@@ -73,11 +75,16 @@ def caption_partial(speaker: str, text: str) -> bytes:
 
 
 def caption_final(speaker: str, text: str, turn_seq: int) -> bytes:
-    return encode(CAPTION_FINAL, {"speaker": speaker, "text": text, "turn_seq": turn_seq})
+    return encode(
+        CAPTION_FINAL, {"speaker": speaker, "text": text, "turn_seq": turn_seq}
+    )
 
 
 def control_timer(elapsed_s: int, remaining_s: int, phase: str) -> bytes:
-    return encode(CONTROL_TIMER, {"elapsed_s": elapsed_s, "remaining_s": remaining_s, "phase": phase})
+    return encode(
+        CONTROL_TIMER,
+        {"elapsed_s": elapsed_s, "remaining_s": remaining_s, "phase": phase},
+    )
 
 
 def control_state(status: str) -> bytes:

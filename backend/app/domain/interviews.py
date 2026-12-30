@@ -65,6 +65,9 @@ async def preflight_join(db: AsyncSession, app: Application) -> tuple[bool, dict
     # Requires live-count from Redis (SPEC §9.1); returns available in v1 skeleton.
 
     interview = await db.get(Interview, app.interview_id)
+    if interview.status in ("ended", "finalized"):  # type: ignore
+        # Never let a candidate sit a closed interview — it can't be scored.
+        raise AppError("conflict", "This interview has already ended")
     if interview.status == "created":  # type: ignore
         assert_interview_transition(interview.status, "lobby")  # type: ignore
         interview.status = "lobby"  # type: ignore
@@ -73,14 +76,18 @@ async def preflight_join(db: AsyncSession, app: Application) -> tuple[bool, dict
     return True, None
 
 
-def mint_candidate_token(room_name: str, application_id: UUID) -> str:
+def mint_candidate_token(
+    room_name: str, application_id: UUID, rejoin_grace_seconds: int = 600
+) -> str:
     """Mint a room-scoped LiveKit token for the candidate (SPEC §9.6).
 
     [VERIFY-DOC] LiveKit AccessToken/VideoGrants API. Identity is
     `cand-{application_id}`; grants: join room, publish mic+camera, subscribe,
     data. 2h TTL (SPEC §16.6). The room config dispatches this env's named
     agent — see settings.livekit_agent_name for why automatic dispatch is
-    unusable (dev and prod workers share one LiveKit project)."""
+    unusable (dev and prod workers share one LiveKit project). The room itself
+    must outlive the rejoin grace (LiveKit's default closes it ~20s after the
+    candidate drops, taking the waiting agent with it); the agent deletes it."""
     try:
         from livekit import api  # type: ignore
 
@@ -98,7 +105,8 @@ def mint_candidate_token(room_name: str, application_id: UUID) -> str:
             )
             .with_room_config(
                 api.RoomConfiguration(
-                    agents=[api.RoomAgentDispatch(agent_name=settings.livekit_agent_name)]
+                    departure_timeout=rejoin_grace_seconds + 60,
+                    agents=[api.RoomAgentDispatch(agent_name=settings.livekit_agent_name)],
                 )
             )
             .with_ttl(_timedelta_hours(2))

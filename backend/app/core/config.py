@@ -111,28 +111,27 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     openai_api_key: str = ""
     google_api_key: str = ""
-    # OpenRouter — OpenAI-compatible gateway used for the non-realtime LLM roles
-    # below (pydantic-ai OpenRouterProvider reads OPENROUTER_API_KEY).
+    # Only needed for models set to `openrouter:<model>`.
     openrouter_api_key: str = ""
 
-    # model matrix (SPEC §3.3). Non-realtime roles run through pydantic-ai and are
-    # served via OpenRouter (`openrouter:<model>`). The realtime role is handled by
-    # the LiveKit agent's own inference gateway, not pydantic-ai — leave as-is.
-    realtime_llm: str = "anthropic:claude-haiku-4-5"
-    extract_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
-    plan_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
-    annotate_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
-    score_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
-    report_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
+    # model matrix (SPEC §3.3). Non-realtime roles run through pydantic-ai and call
+    # Google AI Studio (`google:<model>`) by default. realtime_llm only drives the
+    # text-chat harness; the voice interviewer's models are in agent/providers.py.
+    realtime_llm: str = "google:gemini-helium"
+    extract_llm: str = "google:gemini-helium"
+    plan_llm: str = "google:gemini-helium"
+    annotate_llm: str = "google:gemini-helium"
+    score_llm: str = "google:gemini-helium"
+    report_llm: str = "google:gemini-helium"
     # Vision analysis of proctoring snapshots (jobs/proctor_vision.py). Must be
-    # a vision-capable model; without an OpenRouter key frames stay pending.
-    vision_llm: str = "openrouter:qwen/qwen2.5-vl-72b-instruct"
+    # a vision-capable model; without its provider key frames stay pending.
+    vision_llm: str = "google:gemini-helium"
     # Every captured frame is analyzed (no sampling); this is a cost-safety
     # ceiling per interview = 30 min at the 10s default snapshot_interval_s.
     vision_max_frames: int = 180
     vision_batch_size: int = 6  # frames per LLM call
     # Final integrity verdict over the per-frame analyses (text-only role).
-    integrity_llm: str = "openrouter:qwen/qwen3-30b-a3b-instruct-2507"
+    integrity_llm: str = "google:gemini-helium"
     stt: str = "deepgram:nova-3"
     tts: str = "cartesia:sonic"
     tts_voice: str = ""

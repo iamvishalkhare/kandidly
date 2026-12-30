@@ -21,6 +21,7 @@
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  DisconnectReason,
   Room,
   RoomEvent,
   Track,
@@ -34,7 +35,9 @@ import { Button, Select } from '../../components/ui';
 import { AgentOrb, EqualizerBars } from '../../components/voice';
 import type { JoinOut } from '../../lib/types';
 import {
+  CHANNEL_TOPIC,
   decodeInterviewMessage,
+  encodeEndRequest,
   formatRemaining,
   type InterviewMessage,
 } from '../../lib/interviewChannel';
@@ -54,6 +57,8 @@ type Phase =
   | 'not_ready'   // 202 from join — agent/plan not ready, polling
   | 'connecting'  // have token, connecting to the room
   | 'live'        // connected
+  | 'reconnecting' // dropped mid-interview, rejoining (the agent waits)
+  | 'replaced'    // the interview was opened in another tab or device
   | 'ended'       // interview finished (navigating away)
   | 'unavailable' // LiveKit not configured in this environment
   | 'error';      // unexpected failure
@@ -110,6 +115,8 @@ export default function CandidateInterview() {
   const stickToBottomRef = useRef(true);
   const recorderRef = useRef<InterviewRecorder | null>(null);
   const snapshotsRef = useRef<SnapshotLoop | null>(null);
+  const endTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const wasLiveRef = useRef(false); // distinguishes a rejoin from a first join
 
   const leave = useCallback(() => {
     // Kick off the recording flush before navigating; the SPA keeps the JS
@@ -121,6 +128,23 @@ export default function CandidateInterview() {
     setPhase('ended');
     navigate(`/apply/${applicationId}/done?from=interview`, { replace: true });
   }, [applicationId, navigate]);
+
+  // Ask the agent to end; it confirms with control.state "ended" → leave().
+  // The timer covers an agent that is already gone.
+  const [ending, setEnding] = useState(false);
+  const endInterview = useCallback(async () => {
+    setEnding(true);
+    try {
+      await roomRef.current?.localParticipant.publishData(encodeEndRequest(), {
+        reliable: true,
+        topic: CHANNEL_TOPIC,
+      });
+    } catch {
+      /* the timer below still gets the candidate out */
+    }
+    endTimerRef.current = setTimeout(leave, 8_000);
+  }, [leave]);
+  useEffect(() => () => clearTimeout(endTimerRef.current), []);
 
   // ── Acquire a join token if we didn't get one from the lobby ──────────────
   useEffect(() => {
@@ -144,6 +168,10 @@ export default function CandidateInterview() {
           pollTimer = setTimeout(attempt, retry * 1000);
         } else if (status === 500 || e?.response?.data?.code === 'internal_error') {
           setPhase('unavailable');
+        } else if (e?.response?.data?.code === 'invalid_transition') {
+          leave(); // the interview finished while we were away
+        } else if (wasLiveRef.current && (!status || status >= 502)) {
+          pollTimer = setTimeout(attempt, 3000); // still offline — keep trying
         } else {
           setPhase('error');
         }
@@ -155,7 +183,7 @@ export default function CandidateInterview() {
       cancelled = true;
       if (pollTimer) clearTimeout(pollTimer);
     };
-  }, [applicationId, joinData]);
+  }, [applicationId, joinData, leave]);
 
   // ── Connect to the LiveKit room once we have a token ──────────────────────
   useEffect(() => {
@@ -165,6 +193,7 @@ export default function CandidateInterview() {
     const viz = createVizEngine();
     vizRef.current = viz;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     const handleData = (payload: Uint8Array) => {
       const msg = decodeInterviewMessage(payload);
@@ -230,7 +259,17 @@ export default function CandidateInterview() {
       .on(RoomEvent.DataReceived, handleData)
       .on(RoomEvent.TrackSubscribed, handleTrackSubscribed)
       .on(RoomEvent.AudioPlaybackStatusChanged, handlePlaybackChanged)
-      .on(RoomEvent.Disconnected, leave);
+      .on(RoomEvent.Disconnected, reason => {
+        if (cancelled) return;
+        if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+          setPhase('replaced'); // rejoining would just kick the other tab out
+        } else if (reason === DisconnectReason.ROOM_DELETED || !wasLiveRef.current) {
+          leave();
+        } else {
+          setPhase('reconnecting');
+          setJoinData(null); // → fresh token → this effect reconnects
+        }
+      });
 
     (async () => {
       try {
@@ -247,6 +286,7 @@ export default function CandidateInterview() {
         setMicEnabled(true);
         setNeedsAudioGesture(!room.canPlaybackAudio);
         setPhase('live');
+        wasLiveRef.current = true;
 
         const micTrack = room.localParticipant.getTrackPublication(Track.Source.Microphone)
           ?.track?.mediaStreamTrack;
@@ -280,12 +320,19 @@ export default function CandidateInterview() {
           }
         }
       } catch {
-        if (!cancelled) setPhase('error');
+        if (cancelled) return;
+        if (wasLiveRef.current) {
+          setPhase('reconnecting');
+          retryTimer = setTimeout(() => setJoinData(null), 3000);
+        } else {
+          setPhase('error');
+        }
       }
     })();
 
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
       room.removeAllListeners();
       room.disconnect();
       roomRef.current = null;
@@ -464,13 +511,36 @@ export default function CandidateInterview() {
     );
   }
 
-  if (phase === 'acquiring' || phase === 'not_ready' || phase === 'connecting') {
+  if (phase === 'replaced') {
+    return (
+      <InterviewShell>
+        <StatusCard
+          icon={<AlertTriangle size={24} className="text-amber-400" />}
+          tone="warn"
+          title="Your interview is open somewhere else"
+          body="This interview was opened in another tab or device. Continue there, or bring it back to this window."
+        />
+        <Button variant="outline" size="lg" className="mt-4" onClick={() => window.location.reload()}>
+          Continue here
+        </Button>
+      </InterviewShell>
+    );
+  }
+
+  if (
+    phase === 'acquiring' ||
+    phase === 'not_ready' ||
+    phase === 'connecting' ||
+    phase === 'reconnecting'
+  ) {
     const label =
-      phase === 'not_ready'
-        ? 'Kandidly is getting ready'
-        : phase === 'connecting'
-          ? 'Connecting you to the interview'
-          : 'Preparing your interview';
+      phase === 'reconnecting'
+        ? 'Connection lost — reconnecting you'
+        : phase === 'not_ready'
+          ? 'Kandidly is getting ready'
+          : phase === 'connecting'
+            ? 'Connecting you to the interview'
+            : 'Preparing your interview';
     return (
       <InterviewShell>
         <div className="flex flex-col items-center gap-8 py-8">
@@ -652,13 +722,14 @@ export default function CandidateInterview() {
           <span className="hidden sm:inline">Devices</span>
         </button>
         <button
-          onClick={leave}
+          onClick={() => void endInterview()}
+          disabled={ending}
           aria-label="End interview"
           className="h-12 flex-1 sm:flex-none sm:w-48 flex items-center justify-center gap-2 font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
           style={{ background: 'var(--error-container)', color: 'var(--on-error-container)' }}
         >
           <PhoneOff size={16} />
-          End interview
+          {ending ? 'Ending…' : 'End interview'}
         </button>
       </footer>
 

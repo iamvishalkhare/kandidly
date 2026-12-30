@@ -117,10 +117,14 @@ async def _call_llm(system_prompt: str, user_message: str) -> str:
     [VERIFY-DOC] pydantic-ai Agent free-text output."""
     from pydantic_ai import Agent
 
-    from app.llm.clients import ensure_provider_env
+    from app.llm.clients import MAX_TOKENS_LIGHT, ensure_provider_env
 
     ensure_provider_env(settings.realtime_llm)  # 503 with a clear message when no key is set
-    agent = Agent(settings.realtime_llm, system_prompt=system_prompt)
+    agent = Agent(
+        settings.realtime_llm,
+        system_prompt=system_prompt,
+        model_settings={"max_tokens": MAX_TOKENS_LIGHT},
+    )
     result = await agent.run(user_message)
     out = getattr(result, "output", None) or getattr(result, "data", None)
     return str(out)

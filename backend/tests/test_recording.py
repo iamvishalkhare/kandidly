@@ -4,13 +4,22 @@ the console integrity aggregation (api/console.py)."""
 from __future__ import annotations
 
 import math
+import shutil
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+
+import pytest
 
 from app.api.candidate import _RECORDING_GRACE_S, _recording_window_open
 from app.api.console import integrity_verdict
 from app.domain.integrity import integrity_band
-from app.jobs.recording import _head_trim_seconds, compute_peaks
+from app.jobs.recording import (
+    _group_segments,
+    _head_trim_seconds,
+    _run_ffmpeg,
+    _timeline_args,
+    compute_peaks,
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -72,6 +81,42 @@ def test_head_trim_negative_or_missing():
     assert _head_trim_seconds({}, started) == 0.0
     assert _head_trim_seconds({"started_at": "not-a-date"}, started) == 0.0
     assert _head_trim_seconds({"started_at": "2026-07-10T12:00:00+00:00"}, None) == 0.0
+
+
+# --------------------------------------------------------------------------- #
+# rejoin segments
+# --------------------------------------------------------------------------- #
+def test_group_segments_orders_and_drops_undecodable():
+    keys = [
+        "iv/chunks/000000000002000/00001.webm",
+        "iv/chunks/000000000002000/00000.webm",
+        "iv/chunks/000000000001000/00000.webm",
+        "iv/chunks/000000000003000/00001.webm",  # chunk 0 (the header) never arrived
+    ]
+    assert _group_segments(keys) == [(1000, [keys[2]]), (2000, [keys[1], keys[0]])]
+
+
+def test_group_segments_accepts_flat_legacy_keys():
+    keys = ["iv/chunks/00000.webm", "iv/chunks/00001.webm"]
+    assert _group_segments(keys) == [(0, keys)]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+async def test_segments_keep_their_place_on_the_timeline(tmp_path):
+    """1s of tone, away until t=3s, 1s of tone → 4s with silence between."""
+    inputs = []
+    for i in range(2):
+        path = tmp_path / f"{i}.webm"
+        tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=1"]
+        await _run_ffmpeg("-y", *tone, "-c:a", "libopus", str(path))
+        inputs += ["-i", str(path)]
+    pcm = await _run_ffmpeg(
+        *inputs, *_timeline_args([10_000, 13_000]), "-f", "s16le", "-ac", "1", "-ar", "8000", "-"
+    )
+    peaks, duration = compute_peaks(pcm, bins=8)
+    assert abs(duration - 4.0) < 0.1
+    assert min(peaks[0], peaks[7]) > 5
+    assert max(peaks[3:5]) == 0
 
 
 # --------------------------------------------------------------------------- #

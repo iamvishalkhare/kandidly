@@ -17,6 +17,8 @@ dependencies = [
     "structlog>=24.4",
     "pydantic>=2.9",
     "redis>=5.2",
+    "livekit-plugins-elevenlabs==1.6.4",
+    "livekit-plugins-openai==1.6.4",
 ]
 
 [dependency-groups]

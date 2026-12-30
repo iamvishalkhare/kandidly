@@ -91,9 +91,10 @@ def recording_key(interview_id: UUID, ext: str = "ogg") -> str:
 
 
 # Browser-uploaded MediaRecorder chunks, transient — deleted by the
-# process_recording job once the final audio artifact is written.
-def recording_chunk_key(interview_id: UUID, seq: int, ext: str = "webm") -> str:
-    return f"{interview_id}/chunks/{seq:05d}.{ext.lstrip('.')}"
+# process_recording job once the final audio artifact is written. Each recorder
+# session (page load / rejoin) is its own segment, keyed by epoch-ms start.
+def recording_chunk_key(interview_id: UUID, seq: int, ext: str = "webm", segment: int = 0) -> str:
+    return f"{interview_id}/chunks/{segment:015d}/{seq:05d}.{ext.lstrip('.')}"
 
 
 def recording_manifest_key(interview_id: UUID) -> str:

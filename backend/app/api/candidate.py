@@ -233,6 +233,8 @@ async def upload_resume(
     submission.resume_file_id = file_id
     submission.resume_parse_status = "pending"
     await db.flush()
+    # Commit before enqueueing: the worker must be able to load the row.
+    await db.commit()
     # Parse immediately — do NOT wait for form submit (SPEC §8.6.1).
     await enqueue("parse_resume", str(submission.id))
     return {"file_id": str(file_id), "parse_status": "pending"}
@@ -291,11 +293,6 @@ async def submit_form(
     app.interview_id = interview.id
 
     await apps.transition(db, app.id, "form_submitted", "candidate")
-    await enqueue("generate_plan", str(interview.id))
-    # Scrape the candidate's GitHub / site / blog links; generate_plan waits for
-    # this and folds the digest into the seed questions (SPEC §8.6).
-    await enqueue("enrich_sources", str(interview.id))
-
     # Cache a PARTIAL context bundle (form + requisition) in Redis now, so it's
     # there the instant the candidate submits; the background pipeline fills in
     # resume/scraped/plan and flips it to "ready" (interview_context.py).
@@ -310,6 +307,14 @@ async def submit_form(
         status="partial",
     )
     await cache_context(interview.id, partial)
+
+    # Commit before enqueueing (the worker no-ops on a row it can't see), and
+    # enqueue after the partial cache write so it can't clobber the full bundle.
+    await db.commit()
+    await enqueue("generate_plan", str(interview.id))
+    # Scrape the candidate's GitHub / site / blog links; generate_plan waits for
+    # this and folds the digest into the seed questions (SPEC §8.6).
+    await enqueue("enrich_sources", str(interview.id))
     return FormSubmitOut(interview_id=interview.id)
 
 
@@ -519,7 +524,10 @@ def _recording_window_open(interview: Interview) -> bool:
 async def upload_recording_chunk(
     interview_id: UUID,
     chunk: UploadFile = File(...),
-    seq: int = Form(...),
+    seq: int = Form(..., ge=0),
+    # Epoch-ms start of the MediaRecorder session. A rejoin starts a new
+    # session, whose chunks must not overwrite the previous one's.
+    segment: int = Form(0, ge=0),
     user: AuthUser = Depends(require_candidate),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -538,7 +546,7 @@ async def upload_recording_chunk(
     # Transient objects — no StoredFile rows; process_recording deletes them.
     await storage.put_object(
         storage.BUCKET_RECORDINGS,
-        storage.recording_chunk_key(interview_id, seq, ext),
+        storage.recording_chunk_key(interview_id, seq, ext, segment),
         data,
         content_type or "application/octet-stream",
     )
@@ -588,6 +596,7 @@ async def join(
 
     from app.domain import proctoring
     from app.domain.interviews import mint_candidate_token, preflight_join
+    from app.schemas.interview_config import InterviewConfig
 
     app = await apps.get_owned(db, application_id, user.user_id)
     ready, reason = await preflight_join(db, app)
@@ -598,7 +607,8 @@ async def join(
     interview = await db.get(Interview, app.interview_id)
     requisition = await db.get(Requisition, app.requisition_id)
     cfg = proctoring.config_for(requisition.interview_config if requisition else None)
-    token = mint_candidate_token(interview.room_name, app.id)  # type: ignore
+    grace_s = InterviewConfig(**(requisition.interview_config or {})).rejoin_grace_seconds  # type: ignore
+    token = mint_candidate_token(interview.room_name, app.id, grace_s)  # type: ignore
     return JoinOut(
         livekit_url=settings.livekit_url,
         token=token,

@@ -19,11 +19,12 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.domain import applications as apps
+from app.domain import liveness
 
 log = structlog.get_logger(__name__)
 
 _STALE_LIVE_SECONDS = 90  # SPEC §14 sweep_abandoned
-# Grace before a lobby/created interview whose agent never dispatched/connected
+# Grace after joining before a lobby interview whose agent never dispatched/connected
 # gets force-ended — otherwise it has no turns to go stale on and, since it
 # never reaches "live", the console ledger's `ended_at IS NOT NULL` filter
 # hides it forever (2026-07-19 incident: candidate joined, LiveKit never
@@ -32,20 +33,23 @@ _STALE_PRELIVE_SECONDS = 120
 
 
 async def sweep_abandoned(ctx: dict) -> None:
-    """Paused interviews past rejoin grace → ended(abandoned); live/wrap_up with
-    stale activity > 90s → same; created/lobby stuck > 120s (agent never
-    connected) → same. Uses last-turn time (or, pre-live, created_at) as the
-    heartbeat proxy.
+    """End interviews whose agent is gone → ended(abandoned): live/wrap_up silent
+    > 90s, paused past the rejoin grace, lobby > 120s after the candidate joined
+    (agent never connected).
 
-    TODO(Phase-2): prefer the Redis live:{interview_id} heartbeat key (SPEC §9.4)
-    over last-turn time for precision."""
+    Silence is measured from the agent's heartbeat, not the last turn: a turn is
+    only stored once complete, so one long answer looks like minutes of nothing.
+    A healthy agent keeps beating while paused and enforces the grace itself.
+
+    "created" is deliberately not swept: the row exists from form submit, so its
+    age only measures how long the candidate has been in the lobby."""
     now = datetime.now(UTC)
     async with SessionLocal() as db:
         actives = (
             (
                 await db.execute(
                     select(Interview).where(
-                        Interview.status.in_(("created", "lobby", "live", "paused", "wrap_up"))
+                        Interview.status.in_(("lobby", "live", "paused", "wrap_up"))
                     )
                 )
             )
@@ -61,7 +65,15 @@ async def sweep_abandoned(ctx: dict) -> None:
                     )
                 )
             ).scalar_one()
-            reference = last or interview.started_at or interview.created_at
+            app = await db.get(Application, interview.application_id)
+            joined = ((app.state_timestamps or {}) if app else {}).get("in_interview")
+            seen = [
+                last,
+                await liveness.last_beat(interview.id),
+                interview.started_at,
+                datetime.fromisoformat(joined) if joined else None,
+            ]
+            reference = max((t for t in seen if t), default=interview.created_at)
             idle = (now - reference).total_seconds()
 
             req = await db.get(Requisition, interview.requisition_id)
@@ -71,15 +83,22 @@ async def sweep_abandoned(ctx: dict) -> None:
             expired = (
                 (interview.status == "paused" and idle > grace)
                 or (interview.status in ("live", "wrap_up") and idle > _STALE_LIVE_SECONDS)
-                or (interview.status in ("created", "lobby") and idle > _STALE_PRELIVE_SECONDS)
+                or (interview.status == "lobby" and idle > _STALE_PRELIVE_SECONDS)
             )
             if not expired:
+                continue
+
+            # The agent may have moved it on since the list query — re-check
+            # under a lock before force-ending.
+            observed = interview.status
+            await db.refresh(interview, with_for_update=True)
+            if interview.status != observed:
+                await db.commit()  # just releases the lock
                 continue
 
             interview.status = "ended"
             interview.ended_at = now
             interview.end_reason = "abandoned"
-            app = await db.get(Application, interview.application_id)
             if app and app.state == "in_interview":
                 await apps.transition(
                     db, app.id, "abandoned", "system", {"reason": "grace_expired"}

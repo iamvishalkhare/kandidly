@@ -4,13 +4,17 @@ The candidate's browser records mixed mic+agent audio with MediaRecorder and
 uploads ~15s chunks to kandidly-recordings/{id}/chunks/ (api/candidate.py).
 Chunks from a single MediaRecorder session byte-concatenate into one valid
 stream (the container header lives in chunk 0); the Safari fallback uploads a
-single mp4 blob, which ffmpeg reads the same way.
+single mp4 blob, which ffmpeg reads the same way. A candidate who drops and
+rejoins starts a new MediaRecorder session, uploaded as a separate segment;
+segments are laid on one timeline with silence for the time away, so audio
+offsets keep matching the transcript.
 
 Pipeline: concat chunks → head-trim so audio t=0 ≈ interviews.started_at (the
 transcript's zero point; the recorder starts at room connect, a few seconds
 earlier) → transcode to mono 32 kbps Opus/OGG → extract waveform peaks →
 write audio.ogg + StoredFile, set audio_recording_id/audio_waveform → delete
-chunks. Idempotent: no-op once audio_recording_id is set, so the deferred
+chunks. Waits for the interview to end (a rejoin may still add audio), and is
+idempotent: no-op once audio_recording_id is set, so the deferred
 safety-net enqueue from finalize_interview is harmless.
 """
 
@@ -21,7 +25,7 @@ import asyncio
 import hashlib
 import json
 import tempfile
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
@@ -91,11 +95,43 @@ def _head_trim_seconds(manifest: dict, interview_started_at: datetime | None) ->
     return delta if 0 < delta <= _MAX_HEAD_TRIM_S else 0.0
 
 
+def _group_segments(chunk_keys: list[str]) -> list[tuple[int, list[str]]]:
+    """[(segment start epoch-ms, ordered chunk keys)], oldest first. A segment
+    missing chunk 0 has no container header and can't be decoded, so it is
+    dropped rather than failing the whole recording. Keys without a segment
+    directory (uploaded before segments existed) count as segment 0."""
+    groups: dict[int, list[str]] = {}
+    for key in sorted(chunk_keys):
+        parent = key.split("/")[-2]
+        groups.setdefault(int(parent) if parent.isdigit() else 0, []).append(key)
+    return [
+        (start, keys)
+        for start, keys in sorted(groups.items())
+        if int(keys[0].rsplit("/", 1)[-1].split(".")[0]) == 0
+    ]
+
+
+def _timeline_args(starts_ms: list[int]) -> list[str]:
+    """ffmpeg args placing each input at its offset from the first segment."""
+    if len(starts_ms) < 2:
+        return []
+    delayed = [
+        f"[{i}:a]adelay={start - starts_ms[0]}:all=1[s{i}]" for i, start in enumerate(starts_ms)
+    ]
+    labels = "".join(f"[s{i}]" for i in range(len(starts_ms)))
+    mix = f"{labels}amix=inputs={len(starts_ms)}:duration=longest:normalize=0[out]"
+    return ["-filter_complex", ";".join([*delayed, mix]), "-map", "[out]"]
+
+
 async def process_recording(ctx: dict, interview_id: str) -> None:
     async with SessionLocal() as db:
         interview = await db.get(Interview, interview_id)
         if interview is None or interview.audio_recording_id is not None:
             return  # idempotent
+        if interview.status not in ("ended", "finalized"):
+            # finalize_interview re-enqueues this once the interview is over.
+            log.info("recording_deferred_not_ended", interview_id=interview_id)
+            return
         started_at = interview.started_at
         application = await db.get(Application, interview.application_id)
         candidate_id = application.candidate_id  # stored_files.created_by is NOT NULL
@@ -103,7 +139,8 @@ async def process_recording(ctx: dict, interview_id: str) -> None:
     manifest_key = storage.recording_manifest_key(interview_id)  # type: ignore[arg-type]
     keys = await storage.list_keys(storage.BUCKET_RECORDINGS, f"{interview_id}/chunks/")
     chunk_keys = sorted(k for k in keys if k != manifest_key)
-    if not chunk_keys:
+    segments = _group_segments(chunk_keys)
+    if not segments:
         log.info("recording_no_chunks", interview_id=interview_id)
         return
 
@@ -113,21 +150,27 @@ async def process_recording(ctx: dict, interview_id: str) -> None:
             manifest = json.loads(await storage.get_object(storage.BUCKET_RECORDINGS, manifest_key))
         except Exception:  # noqa: BLE001
             log.warning("recording_manifest_unreadable", interview_id=interview_id)
+    first_ms = segments[0][0]
+    if first_ms:  # the manifest describes only the last segment
+        manifest = {"started_at": datetime.fromtimestamp(first_ms / 1000, tz=UTC).isoformat()}
     offset = _head_trim_seconds(manifest, started_at)
 
     with tempfile.TemporaryDirectory(prefix="kndl-rec-") as tmp:
-        raw = Path(tmp) / "raw.bin"
-        with raw.open("wb") as fh:
-            for key in chunk_keys:
-                fh.write(await storage.get_object(storage.BUCKET_RECORDINGS, key))
+        inputs: list[str] = []
+        for i, (_start_ms, seg_keys) in enumerate(segments):
+            raw = Path(tmp) / f"raw-{i}.bin"
+            with raw.open("wb") as fh:
+                for key in seg_keys:
+                    fh.write(await storage.get_object(storage.BUCKET_RECORDINGS, key))
+            inputs += ["-i", str(raw)]
         out = Path(tmp) / "audio.ogg"
         # -ss after -i = decode-accurate trim; re-encoding also repairs the
         # missing duration/cues metadata MediaRecorder streams lack.
         trim = ["-ss", f"{offset:.3f}"] if offset else []
         await _run_ffmpeg(
             "-y",
-            "-i",
-            str(raw),
+            *inputs,
+            *_timeline_args([start for start, _ in segments]),
             *trim,
             "-vn",
             "-c:a",
@@ -185,6 +228,7 @@ async def process_recording(ctx: dict, interview_id: str) -> None:
         "recording_processed",
         interview_id=interview_id,
         chunks=len(chunk_keys),
+        segments=len(segments),
         duration_s=round(duration, 1),
         head_trim_s=offset,
     )
