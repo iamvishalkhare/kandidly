@@ -361,8 +361,9 @@ async def post_selfie(
     # controls the periodic snapshot loop during the interview.
     app = await apps.get_owned(db, application_id, user.user_id)
     data = await image.read()
+    mime = storage.image_mime(data)
     key = storage.selfie_key(app.id)
-    await storage.put_object(storage.BUCKET_SELFIES, key, data, "image/webp")
+    await storage.put_object(storage.BUCKET_SELFIES, key, data, mime)
     # Retakes reuse the fixed key, and stored_files has a unique (bucket, key)
     # constraint — update the existing row instead of inserting a duplicate.
     existing = (
@@ -374,6 +375,7 @@ async def post_selfie(
     ).scalar_one_or_none()
     if existing is not None:
         existing.bytes = len(data)
+        existing.mime = mime
         existing.created_by = user.user_id
         return {"file_id": str(existing.id)}
     file_id = new_id()
@@ -382,7 +384,7 @@ async def post_selfie(
             id=file_id,
             bucket=storage.BUCKET_SELFIES,
             key=key,
-            mime="image/webp",
+            mime=mime,
             bytes=len(data),
             created_by=user.user_id,
         )
@@ -438,16 +440,17 @@ async def upload_snapshot(
     await proctoring.require_consent(db, app.id)
 
     data = await image.read()
+    mime = storage.image_mime(data)
     file_id = new_id()
     epoch_ms = int(dt.fromisoformat(captured_at).timestamp() * 1000)
     key = storage.snapshot_key(interview_id, epoch_ms)
-    await storage.put_object(storage.BUCKET_SNAPSHOTS, key, data, "image/webp")
+    await storage.put_object(storage.BUCKET_SNAPSHOTS, key, data, mime)
     db.add(
         StoredFile(
             id=file_id,
             bucket=storage.BUCKET_SNAPSHOTS,
             key=key,
-            mime="image/webp",
+            mime=mime,
             bytes=len(data),
             created_by=user.user_id,
         )

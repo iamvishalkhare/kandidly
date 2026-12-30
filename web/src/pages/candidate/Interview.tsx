@@ -43,6 +43,7 @@ import {
 } from '../../lib/interviewChannel';
 import { createVizEngine, type VizEngine, type VoiceAnalyser } from '../../lib/audioViz';
 import { getPreferredDevice, setPreferredDevice } from '../../lib/devicePrefs';
+import { useWakeLock } from '../../lib/useWakeLock';
 import { createInterviewRecorder, type InterviewRecorder } from '../../lib/useInterviewRecorder';
 import { startSnapshotLoop, type SnapshotLoop } from '../../lib/useProctorSnapshots';
 
@@ -145,6 +146,18 @@ export default function CandidateInterview() {
     endTimerRef.current = setTimeout(leave, 8_000);
   }, [leave]);
   useEffect(() => () => clearTimeout(endTimerRef.current), []);
+
+  // Ending can't be undone and the button is easy to brush on a phone, so ask twice.
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  useEffect(() => {
+    if (!confirmEnd) return;
+    const id = setTimeout(() => setConfirmEnd(false), 4_000);
+    return () => clearTimeout(id);
+  }, [confirmEnd]);
+  const requestEnd = () => {
+    if (confirmEnd) void endInterview();
+    else setConfirmEnd(true);
+  };
 
   // ── Acquire a join token if we didn't get one from the lobby ──────────────
   useEffect(() => {
@@ -352,6 +365,23 @@ export default function CandidateInterview() {
     };
   }, [joinData, leave]);
 
+  useWakeLock(phase === 'live' || phase === 'connecting' || phase === 'reconnecting');
+
+  // Phones suspend audio when the candidate takes a call or switches app, and don't
+  // always restart it on return: the interviewer goes silent and the recording stops.
+  useEffect(() => {
+    if (phase !== 'live') return;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      vizRef.current?.resume();
+      recorderRef.current?.resume();
+      snapshotsRef.current?.resume();
+      audioElsRef.current.forEach(el => el.play?.().catch(() => setNeedsAudioGesture(true)));
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [phase]);
+
   // ── Who is speaking, from real audio levels (not caption timing) ──────────
   useEffect(() => {
     if (phase !== 'live') return;
@@ -472,6 +502,7 @@ export default function CandidateInterview() {
     try {
       await roomRef.current?.startAudio();
       vizRef.current?.resume();
+      recorderRef.current?.resume();
       audioElsRef.current.forEach(el => el.play?.().catch(() => {}));
       setNeedsAudioGesture(false);
     } catch {
@@ -701,7 +732,7 @@ export default function CandidateInterview() {
           onClick={toggleMic}
           aria-label={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
           aria-pressed={!micEnabled}
-          className="h-12 flex-1 sm:flex-none sm:w-40 flex items-center justify-center gap-2 border font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
+          className="h-12 flex-1 lg:flex-none lg:w-40 flex items-center justify-center gap-2 border font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
           style={
             micEnabled
               ? { borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--text-primary)' }
@@ -715,21 +746,23 @@ export default function CandidateInterview() {
           onClick={() => void openDevices()}
           aria-label="Change microphone or camera"
           aria-expanded={devicesOpen}
-          className="h-12 w-12 sm:w-auto sm:px-4 shrink-0 flex items-center justify-center gap-2 border font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
+          className="h-12 w-12 lg:w-auto lg:px-4 shrink-0 flex items-center justify-center gap-2 border font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
           style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--text-primary)' }}
         >
           <Settings2 size={16} />
-          <span className="hidden sm:inline">Devices</span>
+          <span className="hidden lg:inline">Devices</span>
         </button>
         <button
-          onClick={() => void endInterview()}
+          onClick={requestEnd}
           disabled={ending}
-          aria-label="End interview"
-          className="h-12 flex-1 sm:flex-none sm:w-48 flex items-center justify-center gap-2 font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
+          aria-label={confirmEnd ? 'Tap again to end the interview' : 'End interview'}
+          className="h-12 flex-1 lg:flex-none lg:w-48 whitespace-nowrap flex items-center justify-center gap-2 font-mono text-xs font-medium uppercase tracking-[0.1em] transition-colors duration-150"
           style={{ background: 'var(--error-container)', color: 'var(--on-error-container)' }}
         >
           <PhoneOff size={16} />
-          {ending ? 'Ending…' : 'End interview'}
+          {ending ? 'Ending…' : confirmEnd ? 'Tap again' : (
+            <>End<span className="hidden lg:inline"> interview</span></>
+          )}
         </button>
       </footer>
 

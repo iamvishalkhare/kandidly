@@ -11,12 +11,15 @@
  */
 
 import { candidateApi } from './api';
+import { canvasToPhoto } from './canvasPhoto';
 
 const CAPTURE_WIDTH = 480;
 const MAX_CONSECUTIVE_FAILURES = 10;
 
 export interface SnapshotLoop {
   stop(): void;
+  /** Restart the camera picture after the phone suspended the page. */
+  resume(): void;
   /** Switch the capture camera mid-interview. Keeps the current stream when
    * the new device can't be opened. Resolves true on success. */
   setDevice(deviceId: string): Promise<boolean>;
@@ -89,9 +92,7 @@ export function startSnapshotLoop(
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('no 2d context');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>(resolve =>
-        canvas.toBlob(resolve, 'image/webp', 0.7),
-      );
+      const blob = await canvasToPhoto(canvas, 0.7);
       if (!blob) throw new Error('toBlob failed');
       await candidateApi.uploadSnapshot(interviewId, blob, new Date().toISOString());
       consecutiveFailures = 0;
@@ -112,7 +113,9 @@ export function startSnapshotLoop(
         // available one if that device has been unplugged since.
         video: {
           width: { ideal: 640 },
-          ...(opts.deviceId ? { deviceId: { ideal: opts.deviceId } } : {}),
+          ...(opts.deviceId
+            ? { deviceId: { ideal: opts.deviceId } }
+            : { facingMode: 'user' }), // phones: the front camera
         },
         audio: false,
       });
@@ -142,5 +145,9 @@ export function startSnapshotLoop(
   const getDeviceId = () =>
     stream?.getVideoTracks()[0]?.getSettings().deviceId ?? null;
 
-  return { stop, setDevice, getDeviceId };
+  const resume = () => {
+    if (!stopped && stream) void video.play().catch(() => {});
+  };
+
+  return { stop, resume, setDevice, getDeviceId };
 }

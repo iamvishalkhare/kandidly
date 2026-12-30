@@ -54,7 +54,7 @@ export function Button({
   const sizes: Record<ButtonSize, string> = {
     sm: 'h-7 px-3 text-2xs',
     md: 'h-9 px-4 text-xs',
-    lg: 'h-10 px-5 text-xs',
+    lg: 'h-12 sm:h-10 px-5 text-xs',
   };
 
   return (
