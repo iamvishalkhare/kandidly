@@ -65,7 +65,13 @@ async def _rows(interview_id):
 
 
 async def test_outage_retries_then_scores(
-    client, admin_headers, candidate_headers, high_requisition_cap, stub_object_storage, model
+    client,
+    admin_headers,
+    candidate_headers,
+    high_requisition_cap,
+    livekit_creds,
+    stub_object_storage,
+    model,
 ):
     _, interview_id = await _join_and_stick_in_lobby(client, admin_headers, candidate_headers)
 
@@ -83,7 +89,13 @@ async def test_outage_retries_then_scores(
 
 
 async def test_last_try_stays_failed_without_a_zero_score(
-    client, admin_headers, candidate_headers, high_requisition_cap, stub_object_storage, model
+    client,
+    admin_headers,
+    candidate_headers,
+    high_requisition_cap,
+    livekit_creds,
+    stub_object_storage,
+    model,
 ):
     _, interview_id = await _join_and_stick_in_lobby(client, admin_headers, candidate_headers)
     await jobs.run_scoring({"job_try": 5}, str(interview_id))
